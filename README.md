@@ -23,7 +23,7 @@ Krikbuzz Live aims to deliver a synchronized cricket experience where fans can f
 | Component | Technology |
 |---|---|
 | Frontend | React.js, Vite |
-| Backend | Java 21, Spring Boot |
+| Backend | Java 26, Spring Boot |
 | Database | PostgreSQL |
 | Security | Spring Security, JWT |
 | Real-time | WebSocket |
