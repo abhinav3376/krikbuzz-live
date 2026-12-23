@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.Objects;
 
 @Entity
 @Table(name = "innings")
@@ -45,6 +46,18 @@ public class Innings {
     @Column(name = "completed_at")
     private Instant completedAt;
 
+    @Column(name = "striker_id")
+    private Long strikerId;
+
+    @Column(name = "non_striker_id")
+    private Long nonStrikerId;
+
+    @Column(name = "current_bowler_id")
+    private Long currentBowlerId;
+
+    @Column(name = "next_batter_index", nullable = false)
+    private int nextBatterIndex = 2;
+
     public Innings(Long cycleId, int inningsNumber, char battingSide) {
 
         if (inningsNumber < 1 || inningsNumber > 2) {
@@ -67,6 +80,88 @@ public class Innings {
 
         this.status = InningsStatus.LIVE;
         this.startedAt = Instant.now();
+    }
+
+    public boolean isPlayingStateInitialized() {
+        return strikerId != null
+                && nonStrikerId != null
+                && currentBowlerId != null;
+    }
+
+    public void initializePlayingState(Long strikerId,
+                                       Long nonStrikerId,
+                                       Long bowlerId) {
+
+        if (status != InningsStatus.LIVE
+                || isPlayingStateInitialized()
+                || runs != 0
+                || wickets != 0
+                || legalBalls != 0) {
+            throw new IllegalStateException(
+                    "Playing state cannot be initialized");
+        }
+
+        Objects.requireNonNull(strikerId);
+        Objects.requireNonNull(nonStrikerId);
+        Objects.requireNonNull(bowlerId);
+
+        if (strikerId.equals(nonStrikerId)
+                || strikerId.equals(bowlerId)
+                || nonStrikerId.equals(bowlerId)) {
+            throw new IllegalArgumentException("Players must be distinct");
+        }
+
+        this.strikerId = strikerId;
+        this.nonStrikerId = nonStrikerId;
+        this.currentBowlerId = bowlerId;
+        this.nextBatterIndex = 2;
+    }
+
+    private void requireActivePlayingState() {
+        if (status != InningsStatus.LIVE
+                || !isPlayingStateInitialized()
+                || wickets >= 10) {
+            throw new IllegalStateException("Playing state is not active");
+        }
+    }
+
+    public void rotateStrike() {
+        requireActivePlayingState();
+
+        Long temporary = strikerId;
+        strikerId = nonStrikerId;
+        nonStrikerId = temporary;
+    }
+
+    public void replaceStriker(Long newBatterId) {
+        requireActivePlayingState();
+        Objects.requireNonNull(newBatterId);
+
+        if (nextBatterIndex >= 11) {
+            throw new IllegalStateException("No remaining batters");
+        }
+
+        if (newBatterId.equals(strikerId)
+                || newBatterId.equals(nonStrikerId)
+                || newBatterId.equals(currentBowlerId)) {
+            throw new IllegalArgumentException("Invalid replacement batter");
+        }
+
+        this.strikerId = newBatterId;
+        this.nextBatterIndex++;
+    }
+
+    public void changeBowler(Long bowlerId) {
+        requireActivePlayingState();
+        Objects.requireNonNull(bowlerId);
+
+        if (bowlerId.equals(strikerId)
+                || bowlerId.equals(nonStrikerId)
+                || bowlerId.equals(currentBowlerId)) {
+            throw new IllegalArgumentException("Invalid new bowler");
+        }
+
+        this.currentBowlerId = bowlerId;
     }
 
     public void recordDelivery(int totalRuns, boolean legal,
