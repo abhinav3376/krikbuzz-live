@@ -66,7 +66,7 @@ class SecurityHttpIntegrationTest {
     }
 
     @Test
-    void protectedEndpointShouldRemainForbidden() {
+    void protectedEndpointShouldRejectAnonymousRequests() {
 
         ResponseEntity<String> response =
                 restTemplate.getForEntity(
@@ -75,11 +75,15 @@ class SecurityHttpIntegrationTest {
                 );
 
         assertThat(response.getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        assertThat(response.getHeaders()
+                .getFirst("WWW-Authenticate"))
+                .isEqualTo("Bearer");
     }
 
     @Test
-    void directErrorEndpointShouldRemainForbidden() {
+    void directErrorEndpointShouldRejectAnonymousRequests() {
 
         ResponseEntity<String> response =
                 restTemplate.getForEntity(
@@ -88,7 +92,11 @@ class SecurityHttpIntegrationTest {
                 );
 
         assertThat(response.getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        assertThat(response.getHeaders()
+                .getFirst("WWW-Authenticate"))
+                .isEqualTo("Bearer");
     }
 
     private void assertError(

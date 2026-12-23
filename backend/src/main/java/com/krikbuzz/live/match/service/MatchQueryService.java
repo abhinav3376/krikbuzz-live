@@ -59,13 +59,7 @@ public class MatchQueryService {
             );
         }
 
-        Match match = matchRepository.findById(matchId)
-                .orElseThrow(() ->
-                        new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "Match not found"
-                        )
-                );
+        Match match = findMatch(matchId);
 
         long upperSequence = match.getLastSeq();
 
@@ -97,42 +91,128 @@ public class MatchQueryService {
                 break;
             }
 
-            for (Ball ball : batch) {
+            responses.addAll(
+                    convertBalls(
+                            batch,
+                            players,
+                            overs,
+                            innings,
+                            cycles
+                    )
+            );
 
-                Over over = overs.computeIfAbsent(
-                        ball.getOverId(),
-                        id -> overRepository.findById(id)
-                                .orElseThrow()
-                );
-
-                Innings currentInnings =
-                        innings.computeIfAbsent(
-                                over.getInningsId(),
-                                id -> inningsRepository.findById(id)
-                                        .orElseThrow()
-                        );
-
-                MatchCycle cycle = cycles.computeIfAbsent(
-                        ball.getCycleId(),
-                        id -> matchCycleRepository.findById(id)
-                                .orElseThrow()
-                );
-
-                responses.add(
-                        toBallResponse(
-                                ball,
-                                over,
-                                currentInnings,
-                                cycle,
-                                players
-                        )
-                );
-
-                cursor = ball.getSeq();
-            }
+            cursor = batch.getLast().getSeq();
         }
 
         return new BallHistoryResponse(responses);
+    }
+
+    @Transactional(
+            readOnly = true,
+            isolation = Isolation.REPEATABLE_READ
+    )
+    public List<BallResponse> getBallBatch(
+            String matchId,
+            long since,
+            int limit) {
+
+        if (since < 0) {
+            throw new IllegalArgumentException(
+                    "Sequence cannot be negative"
+            );
+        }
+
+        if (limit < 1 || limit > BATCH_SIZE) {
+            throw new IllegalArgumentException(
+                    "Batch limit must be between 1 and 500"
+            );
+        }
+
+        Match match = findMatch(matchId);
+
+        long upperSequence = match.getLastSeq();
+
+        if (since >= upperSequence) {
+            return List.of();
+        }
+
+        List<Ball> balls = ballRepository
+                .findByMatchIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(
+                        matchId,
+                        since,
+                        upperSequence,
+                        PageRequest.of(0, limit)
+                );
+
+        if (balls.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, Player> players = getPlayers(matchId);
+
+        return convertBalls(
+                balls,
+                players,
+                new HashMap<>(),
+                new HashMap<>(),
+                new HashMap<>()
+        );
+    }
+
+    private Match findMatch(String matchId) {
+
+        return matchRepository.findById(matchId)
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Match not found"
+                        )
+                );
+    }
+
+    private List<BallResponse> convertBalls(
+            List<Ball> balls,
+            Map<Long, Player> players,
+            Map<Long, Over> overs,
+            Map<Long, Innings> innings,
+            Map<Long, MatchCycle> cycles) {
+
+        List<BallResponse> responses =
+                new ArrayList<>(balls.size());
+
+        for (Ball ball : balls) {
+
+            Over over = overs.computeIfAbsent(
+                    ball.getOverId(),
+                    id -> overRepository.findById(id)
+                            .orElseThrow()
+            );
+
+            Innings currentInnings =
+                    innings.computeIfAbsent(
+                            over.getInningsId(),
+                            id -> inningsRepository.findById(id)
+                                    .orElseThrow()
+                    );
+
+            MatchCycle cycle = cycles.computeIfAbsent(
+                    ball.getCycleId(),
+                    id -> matchCycleRepository.findById(id)
+                            .orElseThrow()
+            );
+
+            responses.add(
+                    toBallResponse(
+                            ball,
+                            over,
+                            currentInnings,
+                            cycle,
+                            players
+                    )
+            );
+        }
+
+        return responses;
     }
 
     private MatchResponse toMatchResponse(Match match) {

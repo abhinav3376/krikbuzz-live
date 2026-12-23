@@ -164,9 +164,13 @@ class MatchControllerIntegrationTest {
     }
 
     @Test
-    void shouldRejectUnauthorizedSimulation() throws Exception {
+    void shouldRejectUnauthenticatedSimulation() throws Exception {
 
         mockMvc.perform(post("/api/matches/demo/simulate"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(
+                        "WWW-Authenticate", "Bearer"))
+                .andExpect(jsonPath("$.error")
+                        .value("Unauthorized"));
     }
 }

@@ -1,12 +1,15 @@
 package com.krikbuzz.live.match.service;
 
 import com.krikbuzz.live.match.entity.*;
+import com.krikbuzz.live.match.event.BallCommittedEvent;
+import com.krikbuzz.live.match.exception.MatchNotFoundException;
 import com.krikbuzz.live.match.repository.*;
 import com.krikbuzz.live.match.scoring.DeliveryOutcome;
 import com.krikbuzz.live.match.scoring.ScoringEngine;
 import com.krikbuzz.live.match.scoring.ScoringResult;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +26,7 @@ public class BallProcessingService {
     private final OverRepository overRepository;
     private final BallRepository ballRepository;
     private final PlayerRepository playerRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     private final ScoringEngine scoringEngine = new ScoringEngine();
 
@@ -34,7 +38,7 @@ public class BallProcessingService {
 
         Match match = matchRepository.findByIdForUpdate(matchId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException("Match not found"));
+                        new MatchNotFoundException(matchId));
 
         if (match.getStatus() != MatchStatus.LIVE) {
             throw new IllegalStateException("Match is not live");
@@ -185,6 +189,13 @@ public class BallProcessingService {
                 );
             }
         }
+
+        eventPublisher.publishEvent(
+                new BallCommittedEvent(
+                        matchId,
+                        sequence
+                )
+        );
 
         return ball;
     }
