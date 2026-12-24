@@ -1,5 +1,6 @@
 
 import { useState } from 'react'
+
 import {
     Target,
     Shield,
@@ -18,6 +19,7 @@ import {
 import { useAuth } from '../../hooks/useAuth'
 import { usePredictions } from '../../hooks/usePredictions'
 import AuthModal from '../auth/AuthModal'
+import PredictionHistory from './PredictionHistory'
 
 import type {
     PredictionBucket,
@@ -57,6 +59,7 @@ function PredictionContent({
 
     const {
         window,
+        predictions,
         currentPrediction,
         loading,
         error,
@@ -356,7 +359,7 @@ function PredictionContent({
                 </div>
             )}
 
-            {submissionSuccess && (
+            {submissionSuccess && !currentPrediction && (
                 <div
                     className="prediction-feedback prediction-feedback-success"
                     role="status"
@@ -402,6 +405,15 @@ function PredictionContent({
           of the over begins.
         </span>
             </div>
+
+            {isAuthenticated && (
+                <PredictionHistory
+                    predictions={predictions}
+                    loading={loading}
+                    error={error}
+                    refresh={refresh}
+                />
+            )}
 
             {authModalOpen && (
                 <AuthModal

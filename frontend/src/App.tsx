@@ -15,6 +15,7 @@ import { useLiveMatch } from './hooks/useLiveMatch'
 import Scoreboard from './features/match/Scoreboard'
 import HeaderAuth from './features/auth/HeaderAuth'
 import PredictionPanel from './features/predictions/PredictionPanel'
+import LeaderboardPanel from './features/leaderboard/LeaderboardPanel'
 
 import {
   getBallCategory,
@@ -236,9 +237,14 @@ function App() {
 
                   <aside
                       className="match-sidebar"
-                      aria-label="Match predictions and stream information"
+                      aria-label="Match predictions, leaderboard and stream information"
                   >
                     <PredictionPanel matchId={match.id} />
+
+                    <LeaderboardPanel
+                        match={match}
+                        connectionStatus={connectionStatus}
+                    />
 
                     <section className="content-card stream-card">
                       <div className="card-header">
