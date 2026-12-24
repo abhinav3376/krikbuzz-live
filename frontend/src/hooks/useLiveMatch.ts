@@ -1,0 +1,480 @@
+
+import { useEffect, useState } from 'react'
+import { matchApi } from '../api/matchApi'
+import { isBall } from '../utils/ball'
+
+import type {
+    Ball,
+    Match,
+    ConnectionStatus,
+} from '../types/match'
+
+const HISTORY_LIMIT = 100
+const INITIAL_RETRY_MS = 1000
+const MAX_RETRY_MS = 15000
+const CONNECTION_TIMEOUT_MS = 10000
+const SNAPSHOT_REFRESH_MS = 5000
+
+interface LiveMatchState {
+    match: Match | null
+    balls: Ball[]
+    lastSeq: number
+    connectionStatus: ConnectionStatus
+    loading: boolean
+    error: string | null
+}
+
+const initialState: LiveMatchState = {
+    match: null,
+    balls: [],
+    lastSeq: 0,
+    connectionStatus: 'connecting',
+    loading: true,
+    error: null,
+}
+
+function createWebSocketUrl(
+    matchId: string,
+    since: number,
+): string {
+    const protocol =
+        window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+
+    const params = new URLSearchParams({
+        matchId,
+        since: String(since),
+    })
+
+    return `${protocol}//${window.location.host}/ws?${params}`
+}
+
+function applyBallToMatch(match: Match, ball: Ball): Match {
+    if (ball.seq <= match.lastSeq) {
+        return match
+    }
+
+    const inningsChanged =
+        match.cycleNumber !== ball.cycleNumber ||
+        match.innings !== ball.innings
+
+    const battingTeam =
+        ball.innings === 1 ? match.teamA : match.teamB
+
+    const bowlingTeam =
+        ball.innings === 1 ? match.teamB : match.teamA
+
+    return {
+        ...match,
+        lastSeq: ball.seq,
+        cycleNumber: ball.cycleNumber,
+        innings: ball.innings,
+        battingTeam,
+        bowlingTeam,
+        runs: ball.scoreAfter,
+        wickets: ball.wicketsAfter,
+        legalBalls: ball.legalBallsAfter,
+        overs: ball.overs,
+        runRate: ball.runRate,
+        target: inningsChanged ? null : match.target,
+        striker: null,
+        nonStriker: null,
+        bowler: ball.bowler,
+    }
+}
+
+export function useLiveMatch(
+    matchId: string = 'demo',
+): LiveMatchState {
+    const [state, setState] =
+        useState<LiveMatchState>(initialState)
+
+    useEffect(() => {
+        let disposed = false
+        let initialized = false
+        let lastSeq = 0
+        let retryDelay = INITIAL_RETRY_MS
+        let replayTarget = 0
+
+        let socket: WebSocket | null = null
+        let reconnectTimer: number | undefined
+        let connectionTimer: number | undefined
+        let refreshTimer: number | undefined
+
+        let refreshing = false
+
+        const controller = new AbortController()
+
+        function updateState(
+            update: (previous: LiveMatchState) => LiveMatchState,
+        ) {
+            if (!disposed) {
+                setState(update)
+            }
+        }
+
+        function clearConnectionTimer() {
+            if (connectionTimer !== undefined) {
+                window.clearTimeout(connectionTimer)
+                connectionTimer = undefined
+            }
+        }
+
+        function scheduleReconnect() {
+            if (disposed || reconnectTimer !== undefined) {
+                return
+            }
+
+            updateState(previous => ({
+                ...previous,
+                connectionStatus: 'reconnecting',
+            }))
+
+            const delay = retryDelay
+
+            retryDelay = Math.min(
+                retryDelay * 2,
+                MAX_RETRY_MS,
+            )
+
+            reconnectTimer = window.setTimeout(() => {
+                reconnectTimer = undefined
+
+                if (initialized) {
+                    void reconnect()
+                } else {
+                    void initialize()
+                }
+            }, delay)
+        }
+
+        async function fetchMatch(): Promise<Match> {
+            const matches = await matchApi.getMatches(
+                controller.signal,
+            )
+
+            const match = matches.find(
+                item => item.id === matchId,
+            )
+
+            if (!match) {
+                throw new Error('Match not found.')
+            }
+
+            return match
+        }
+
+        async function refreshSnapshot() {
+            if (disposed || refreshing || !initialized) {
+                return
+            }
+
+            refreshing = true
+
+            try {
+                const snapshot = await fetchMatch()
+
+                if (disposed) {
+                    return
+                }
+
+                updateState(previous => {
+                    if (
+                        !previous.match ||
+                        snapshot.lastSeq !== previous.lastSeq
+                    ) {
+                        return previous
+                    }
+
+                    return {
+                        ...previous,
+                        match: snapshot,
+                    }
+                })
+            } catch {
+                return
+            } finally {
+                refreshing = false
+            }
+        }
+
+        function connect() {
+            if (disposed) {
+                return
+            }
+
+            clearConnectionTimer()
+
+            updateState(previous => ({
+                ...previous,
+                connectionStatus: 'connecting',
+            }))
+
+            let currentSocket: WebSocket
+
+            try {
+                currentSocket = new WebSocket(
+                    createWebSocketUrl(matchId, lastSeq),
+                )
+            } catch {
+                scheduleReconnect()
+                return
+            }
+
+            socket = currentSocket
+
+            connectionTimer = window.setTimeout(() => {
+                if (
+                    !disposed &&
+                    socket === currentSocket &&
+                    currentSocket.readyState === WebSocket.CONNECTING
+                ) {
+                    currentSocket.close()
+                }
+            }, CONNECTION_TIMEOUT_MS)
+
+            currentSocket.onopen = () => {
+                if (disposed || socket !== currentSocket) {
+                    return
+                }
+
+                clearConnectionTimer()
+
+                updateState(previous => ({
+                    ...previous,
+                    loading: false,
+                    error: null,
+                    connectionStatus:
+                        lastSeq < replayTarget
+                            ? 'catching-up'
+                            : 'connected',
+                }))
+            }
+
+            currentSocket.onmessage = event => {
+                if (disposed || socket !== currentSocket) {
+                    return
+                }
+
+                let message: unknown
+
+                try {
+                    message = JSON.parse(event.data)
+                } catch {
+                    currentSocket.close(4000, 'Invalid JSON')
+                    return
+                }
+
+                if (!isBall(message) || message.matchId !== matchId) {
+                    currentSocket.close(4000, 'Invalid ball event')
+                    return
+                }
+
+                if (message.seq <= lastSeq) {
+                    return
+                }
+
+                if (message.seq !== lastSeq + 1) {
+                    updateState(previous => ({
+                        ...previous,
+                        connectionStatus: 'catching-up',
+                        error: 'Missing deliveries detected. Recovering...',
+                    }))
+
+                    currentSocket.close(4001, 'Sequence gap')
+                    return
+                }
+
+                lastSeq = message.seq
+                retryDelay = INITIAL_RETRY_MS
+
+                const connectionStatus: ConnectionStatus =
+                    lastSeq < replayTarget
+                        ? 'catching-up'
+                        : 'connected'
+
+                updateState(previous => ({
+                    ...previous,
+                    match: previous.match
+                        ? applyBallToMatch(previous.match, message)
+                        : null,
+                    balls: [
+                        ...previous.balls,
+                        message,
+                    ].slice(-HISTORY_LIMIT),
+                    lastSeq: message.seq,
+                    connectionStatus,
+                    loading: false,
+                    error: null,
+                }))
+
+                void refreshSnapshot()
+            }
+
+            currentSocket.onerror = () => {
+                if (disposed || socket !== currentSocket) {
+                    return
+                }
+
+                currentSocket.close()
+            }
+
+            currentSocket.onclose = () => {
+                if (disposed || socket !== currentSocket) {
+                    return
+                }
+
+                clearConnectionTimer()
+                socket = null
+                scheduleReconnect()
+            }
+        }
+
+        async function reconnect() {
+            if (disposed) {
+                return
+            }
+
+            try {
+                const snapshot = await fetchMatch()
+
+                if (disposed) {
+                    return
+                }
+
+                replayTarget = snapshot.lastSeq
+
+                if (replayTarget < lastSeq) {
+                    initialized = false
+                    lastSeq = 0
+                    await initialize()
+                    return
+                }
+
+                connect()
+            } catch {
+                scheduleReconnect()
+            }
+        }
+
+        async function initialize() {
+            if (disposed) {
+                return
+            }
+
+            try {
+                const snapshot = await fetchMatch()
+
+                const since = Math.max(
+                    0,
+                    snapshot.lastSeq - HISTORY_LIMIT,
+                )
+
+                const history = await matchApi.getBalls(
+                    matchId,
+                    since,
+                    controller.signal,
+                )
+
+                if (disposed) {
+                    return
+                }
+
+                if (!Array.isArray(history.balls)) {
+                    throw new Error('Invalid ball history.')
+                }
+
+                let expectedSequence = since + 1
+                let currentMatch = snapshot
+
+                for (const ball of history.balls) {
+                    if (
+                        !isBall(ball) ||
+                        ball.matchId !== matchId ||
+                        ball.seq !== expectedSequence
+                    ) {
+                        throw new Error('Invalid ball history sequence.')
+                    }
+
+                    currentMatch = applyBallToMatch(
+                        currentMatch,
+                        ball,
+                    )
+
+                    expectedSequence++
+                }
+
+                const historyLastSeq = expectedSequence - 1
+
+                if (historyLastSeq < snapshot.lastSeq) {
+                    throw new Error('Incomplete ball history.')
+                }
+
+                lastSeq = historyLastSeq
+                replayTarget = lastSeq
+                initialized = true
+
+                updateState(() => ({
+                    match: currentMatch,
+                    balls: history.balls.slice(-HISTORY_LIMIT),
+                    lastSeq,
+                    connectionStatus: 'connecting',
+                    loading: false,
+                    error: null,
+                }))
+
+                if (refreshTimer === undefined) {
+                    refreshTimer = window.setInterval(
+                        () => void refreshSnapshot(),
+                        SNAPSHOT_REFRESH_MS,
+                    )
+                }
+
+                connect()
+            } catch (error) {
+                if (disposed) {
+                    return
+                }
+
+                updateState(previous => ({
+                    ...previous,
+                    loading: false,
+                    connectionStatus: 'disconnected',
+                    error:
+                        error instanceof Error
+                            ? error.message
+                            : 'Unable to load the live match.',
+                }))
+
+                scheduleReconnect()
+            }
+        }
+
+        void initialize()
+
+        return () => {
+            disposed = true
+            controller.abort()
+
+            clearConnectionTimer()
+
+            if (reconnectTimer !== undefined) {
+                window.clearTimeout(reconnectTimer)
+            }
+
+            if (refreshTimer !== undefined) {
+                window.clearInterval(refreshTimer)
+            }
+
+            if (socket) {
+                socket.onopen = null
+                socket.onmessage = null
+                socket.onerror = null
+                socket.onclose = null
+                socket.close()
+                socket = null
+            }
+        }
+    }, [matchId])
+
+    return state
+}

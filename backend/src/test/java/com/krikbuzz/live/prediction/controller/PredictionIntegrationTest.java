@@ -1,3 +1,4 @@
+
 package com.krikbuzz.live.prediction.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -243,6 +244,23 @@ class PredictionIntegrationTest {
         return predictionRepository
                 .findById(id)
                 .orElseThrow();
+    }
+
+    private ResultActions getPredictionWindow() throws Exception {
+
+        return mockMvc.perform(
+                get("/api/matches/{matchId}/prediction-window", matchId)
+        );
+    }
+
+    private ResultActions getPredictionHistory(
+            String jwt
+    ) throws Exception {
+
+        return mockMvc.perform(
+                get("/api/matches/{matchId}/predictions/me", matchId)
+                        .header("Authorization", "Bearer " + jwt)
+        );
     }
 
     @AfterEach
@@ -906,5 +924,283 @@ class PredictionIntegrationTest {
                     executor.awaitTermination(10, TimeUnit.SECONDS)
             );
         }
+    }
+
+    @Test
+    void shouldReturnPublicPredictionWindow() throws Exception {
+
+        getPredictionWindow()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matchId").value(matchId))
+                .andExpect(jsonPath("$.lastSeq").value(0))
+                .andExpect(jsonPath("$.cycleNumber").value(1))
+                .andExpect(jsonPath("$.innings").value(1))
+                .andExpect(jsonPath("$.over").value(1))
+                .andExpect(jsonPath("$.open").value(true));
+    }
+
+    @Test
+    void shouldAdvancePredictionWindowAfterFirstDelivery()
+            throws Exception {
+
+        bowl(1);
+
+        getPredictionWindow()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSeq").value(1))
+                .andExpect(jsonPath("$.over").value(2))
+                .andExpect(jsonPath("$.open").value(true));
+
+        for (int i = 0; i < 5; i++) {
+            bowl(0);
+        }
+
+        getPredictionWindow()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSeq").value(6))
+                .andExpect(jsonPath("$.over").value(2))
+                .andExpect(jsonPath("$.open").value(true));
+
+        bowl(0);
+
+        getPredictionWindow()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSeq").value(7))
+                .andExpect(jsonPath("$.over").value(3))
+                .andExpect(jsonPath("$.open").value(true));
+    }
+
+    @Test
+    void shouldAdvancePredictionWindowAfterWide()
+            throws Exception {
+
+        ballProcessingService.processDelivery(
+                matchId,
+                new DeliveryOutcome(
+                        0,
+                        1,
+                        ExtraType.WIDE,
+                        false
+                )
+        );
+
+        Innings innings = inningsRepository
+                .findById(firstInningsId)
+                .orElseThrow();
+
+        assertEquals(0, innings.getLegalBalls());
+
+        getPredictionWindow()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSeq").value(1))
+                .andExpect(jsonPath("$.over").value(2))
+                .andExpect(jsonPath("$.open").value(true));
+    }
+
+    @Test
+    void shouldClosePredictionWindowDuringFinalOver()
+            throws Exception {
+
+        for (int i = 0; i < 114; i++) {
+            bowl(0);
+        }
+
+        getPredictionWindow()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.over").value(20))
+                .andExpect(jsonPath("$.open").value(true));
+
+        bowl(0);
+
+        getPredictionWindow()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSeq").value(115))
+                .andExpect(jsonPath("$.over").isEmpty())
+                .andExpect(jsonPath("$.open").value(false));
+
+        for (int i = 0; i < 5; i++) {
+            bowl(0);
+        }
+
+        getPredictionWindow()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastSeq").value(120))
+                .andExpect(jsonPath("$.innings").value(2))
+                .andExpect(jsonPath("$.over").value(1))
+                .andExpect(jsonPath("$.open").value(true));
+    }
+
+    @Test
+    void shouldReturnPersonalPendingPrediction()
+            throws Exception {
+
+        PredictionResponse response =
+                predict(fan, 1, "6-10");
+
+        getPredictionHistory(token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matchId").value(matchId))
+                .andExpect(jsonPath("$.predictions.length()").value(1))
+                .andExpect(jsonPath("$.predictions[0].id")
+                        .value(response.id()))
+                .andExpect(jsonPath("$.predictions[0].cycleNumber")
+                        .value(1))
+                .andExpect(jsonPath("$.predictions[0].innings")
+                        .value(1))
+                .andExpect(jsonPath("$.predictions[0].over")
+                        .value(1))
+                .andExpect(jsonPath("$.predictions[0].bucket")
+                        .value("6-10"))
+                .andExpect(jsonPath("$.predictions[0].status")
+                        .value("PENDING"))
+                .andExpect(jsonPath("$.predictions[0].points")
+                        .value(0))
+                .andExpect(jsonPath("$.predictions[0].scoredAt")
+                        .isEmpty());
+    }
+
+    @Test
+    void shouldReturnSettledPredictionWithPoints()
+            throws Exception {
+
+        predict(fan, 1, "6-10");
+
+        for (int i = 0; i < 6; i++) {
+            bowl(1);
+        }
+
+        getPredictionHistory(token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.predictions.length()")
+                        .value(1))
+                .andExpect(jsonPath("$.predictions[0].status")
+                        .value("SCORED"))
+                .andExpect(jsonPath("$.predictions[0].points")
+                        .value(10))
+                .andExpect(jsonPath("$.predictions[0].scoredAt")
+                        .isNotEmpty());
+
+        predict(fan, 2, "0-5");
+
+        getPredictionHistory(token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.predictions.length()")
+                        .value(2))
+                .andExpect(jsonPath("$.predictions[0].over")
+                        .value(2))
+                .andExpect(jsonPath("$.predictions[0].status")
+                        .value("PENDING"))
+                .andExpect(jsonPath("$.predictions[1].over")
+                        .value(1))
+                .andExpect(jsonPath("$.predictions[1].points")
+                        .value(10));
+    }
+
+    @Test
+    void shouldReturnCancelledPredictionInHistory()
+            throws Exception {
+
+        for (int i = 0; i < 7; i++) {
+            bowlWicket();
+        }
+
+        predict(fan, 3, "0-5");
+
+        for (int i = 0; i < 3; i++) {
+            bowlWicket();
+        }
+
+        getPredictionHistory(token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.predictions.length()")
+                        .value(1))
+                .andExpect(jsonPath("$.predictions[0].over")
+                        .value(3))
+                .andExpect(jsonPath("$.predictions[0].status")
+                        .value("CANCELLED"))
+                .andExpect(jsonPath("$.predictions[0].points")
+                        .value(0))
+                .andExpect(jsonPath("$.predictions[0].scoredAt")
+                        .isEmpty());
+    }
+
+    @Test
+    void shouldIsolatePredictionHistoryByUserAndMatch()
+            throws Exception {
+
+        User secondFan = createFan("Second Fan");
+
+        String secondToken =
+                jwtService.generateToken(secondFan);
+
+        PredictionResponse firstPrediction =
+                predict(fan, 1, "0-5");
+
+        getPredictionHistory(secondToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.predictions").isEmpty());
+
+        PredictionResponse secondPrediction =
+                predict(secondFan, 1, "11+");
+
+        getPredictionHistory(token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.predictions.length()")
+                        .value(1))
+                .andExpect(jsonPath("$.predictions[0].id")
+                        .value(firstPrediction.id()))
+                .andExpect(jsonPath("$.predictions[0].bucket")
+                        .value("0-5"));
+
+        getPredictionHistory(secondToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.predictions.length()")
+                        .value(1))
+                .andExpect(jsonPath("$.predictions[0].id")
+                        .value(secondPrediction.id()))
+                .andExpect(jsonPath("$.predictions[0].bucket")
+                        .value("11+"));
+
+        String otherMatchId = createMatch();
+
+        mockMvc.perform(
+                        get(
+                                "/api/matches/{matchId}/predictions/me",
+                                otherMatchId
+                        ).header("Authorization", "Bearer " + token)
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.predictions").isEmpty());
+    }
+
+    @Test
+    void shouldRejectUnauthenticatedPredictionHistory()
+            throws Exception {
+
+        mockMvc.perform(
+                get("/api/matches/{matchId}/predictions/me", matchId)
+        ).andExpect(status().isUnauthorized());
+
+        getPredictionHistory("invalid-token")
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldReturnNotFoundForUnknownPredictionMatch()
+            throws Exception {
+
+        mockMvc.perform(
+                get(
+                        "/api/matches/{matchId}/prediction-window",
+                        "unknown-match"
+                )
+        ).andExpect(status().isNotFound());
+
+        mockMvc.perform(
+                get(
+                        "/api/matches/{matchId}/predictions/me",
+                        "unknown-match"
+                ).header("Authorization", "Bearer " + token)
+        ).andExpect(status().isNotFound());
     }
 }

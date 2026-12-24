@@ -1,3 +1,4 @@
+
 package com.krikbuzz.live.config;
 
 import com.krikbuzz.live.auth.repository.UserRepository;
@@ -129,8 +130,14 @@ public class SecurityConfig {
                                 "/api/matches",
                                 "/api/matches/*/balls",
                                 "/api/matches/*/leaderboard",
+                                "/api/matches/*/prediction-window",
                                 "/ws"
                         ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/matches/*/predictions/me"
+                        ).hasAnyRole("FAN", "ADMIN")
 
                         .requestMatchers(
                                 HttpMethod.POST,
