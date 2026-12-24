@@ -1,7 +1,12 @@
 
 import { useEffect, useState } from 'react'
 import { matchApi } from '../api/matchApi'
+import { chatApi } from '../api/chatApi'
 import { isBall } from '../utils/ball'
+import {
+    isChatMessage,
+    mergeChatMessages,
+} from '../utils/chat'
 
 import type {
     Ball,
@@ -9,15 +14,22 @@ import type {
     ConnectionStatus,
 } from '../types/match'
 
+import type { ChatMessage } from '../types/chat'
+
 const HISTORY_LIMIT = 100
+const CHAT_HISTORY_LIMIT = 50
 const INITIAL_RETRY_MS = 1000
 const MAX_RETRY_MS = 15000
 const CONNECTION_TIMEOUT_MS = 10000
 const SNAPSHOT_REFRESH_MS = 5000
+const CHAT_REFRESH_MS = 15000
 
 interface LiveMatchState {
     match: Match | null
     balls: Ball[]
+    chatMessages: ChatMessage[]
+    chatLoading: boolean
+    chatError: string | null
     lastSeq: number
     connectionStatus: ConnectionStatus
     loading: boolean
@@ -27,6 +39,9 @@ interface LiveMatchState {
 const initialState: LiveMatchState = {
     match: null,
     balls: [],
+    chatMessages: [],
+    chatLoading: true,
+    chatError: null,
     lastSeq: 0,
     connectionStatus: 'connecting',
     loading: true,
@@ -101,8 +116,12 @@ export function useLiveMatch(
         let refreshTimer: number | undefined
 
         let refreshing = false
+        let refreshingChat = false
+        let chatRefreshPending = false
 
         const controller = new AbortController()
+
+        setState(initialState)
 
         function updateState(
             update: (previous: LiveMatchState) => LiveMatchState,
@@ -116,6 +135,68 @@ export function useLiveMatch(
             if (connectionTimer !== undefined) {
                 window.clearTimeout(connectionTimer)
                 connectionTimer = undefined
+            }
+        }
+
+        async function refreshChatHistory() {
+            if (disposed) {
+                return
+            }
+
+            if (refreshingChat) {
+                chatRefreshPending = true
+                return
+            }
+
+            refreshingChat = true
+
+            try {
+                const history = await chatApi.getHistory(
+                    matchId,
+                    controller.signal,
+                )
+
+                if (disposed) {
+                    return
+                }
+
+                if (
+                    history.matchId !== matchId ||
+                    !Array.isArray(history.messages) ||
+                    !history.messages.every(
+                        message =>
+                            isChatMessage(message) &&
+                            message.matchId === matchId,
+                    )
+                ) {
+                    throw new Error('Invalid chat history.')
+                }
+
+                updateState(previous => ({
+                    ...previous,
+                    chatMessages: mergeChatMessages(
+                        previous.chatMessages,
+                        history.messages,
+                        CHAT_HISTORY_LIMIT,
+                    ),
+                    chatLoading: false,
+                    chatError: null,
+                }))
+            } catch {
+                if (!disposed) {
+                    updateState(previous => ({
+                        ...previous,
+                        chatLoading: false,
+                        chatError: 'Unable to refresh chat history.',
+                    }))
+                }
+            } finally {
+                refreshingChat = false
+
+                if (chatRefreshPending && !disposed) {
+                    chatRefreshPending = false
+                    void refreshChatHistory()
+                }
             }
         }
 
@@ -248,6 +329,8 @@ export function useLiveMatch(
                             ? 'catching-up'
                             : 'connected',
                 }))
+
+                void refreshChatHistory()
             }
 
             currentSocket.onmessage = event => {
@@ -261,6 +344,24 @@ export function useLiveMatch(
                     message = JSON.parse(event.data)
                 } catch {
                     currentSocket.close(4000, 'Invalid JSON')
+                    return
+                }
+
+                if (isChatMessage(message)) {
+                    if (message.matchId !== matchId) {
+                        return
+                    }
+
+                    updateState(previous => ({
+                        ...previous,
+                        chatMessages: mergeChatMessages(
+                            previous.chatMessages,
+                            [message],
+                            CHAT_HISTORY_LIMIT,
+                        ),
+                        chatLoading: false,
+                    }))
+
                     return
                 }
 
@@ -413,7 +514,8 @@ export function useLiveMatch(
                 replayTarget = lastSeq
                 initialized = true
 
-                updateState(() => ({
+                updateState(previous => ({
+                    ...previous,
                     match: currentMatch,
                     balls: history.balls.slice(-HISTORY_LIMIT),
                     lastSeq,
@@ -449,6 +551,13 @@ export function useLiveMatch(
             }
         }
 
+        void refreshChatHistory()
+
+        const chatRefreshTimer = window.setInterval(
+            () => void refreshChatHistory(),
+            CHAT_REFRESH_MS,
+        )
+
         void initialize()
 
         return () => {
@@ -464,6 +573,8 @@ export function useLiveMatch(
             if (refreshTimer !== undefined) {
                 window.clearInterval(refreshTimer)
             }
+
+            window.clearInterval(chatRefreshTimer)
 
             if (socket) {
                 socket.onopen = null

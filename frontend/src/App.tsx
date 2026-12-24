@@ -16,6 +16,7 @@ import Scoreboard from './features/match/Scoreboard'
 import HeaderAuth from './features/auth/HeaderAuth'
 import PredictionPanel from './features/predictions/PredictionPanel'
 import LeaderboardPanel from './features/leaderboard/LeaderboardPanel'
+import ChatPanel from './features/chat/ChatPanel'
 
 import {
   getBallCategory,
@@ -43,6 +44,9 @@ function App() {
     connectionStatus,
     loading,
     error,
+    chatMessages,
+    chatLoading,
+    chatError,
   } = useLiveMatch('demo')
 
   const connected = connectionStatus === 'connected'
@@ -58,18 +62,18 @@ function App() {
         <header className="site-header">
           <div className="header-inner">
             <a className="brand" href="/">
-            <span className="brand-icon">
-              <Activity size={25} strokeWidth={2.8} />
-            </span>
+                        <span className="brand-icon">
+                            <Activity size={25} strokeWidth={2.8} />
+                        </span>
 
               <div className="brand-text">
-              <span className="brand-name">
-                krikbuzz<span>live</span>
-              </span>
+                            <span className="brand-name">
+                                krikbuzz<span>live</span>
+                            </span>
 
                 <span className="brand-tagline">
-                Every ball. Every moment.
-              </span>
+                                Every ball. Every moment.
+                            </span>
               </div>
             </a>
 
@@ -84,12 +88,15 @@ function App() {
                 ) : connectionStatus === 'disconnected' ? (
                     <WifiOff size={16} />
                 ) : (
-                    <RefreshCw size={16} className="spin" />
+                    <RefreshCw
+                        size={16}
+                        className="spin"
+                    />
                 )}
 
                 <span>
-                {CONNECTION_LABELS[connectionStatus]}
-              </span>
+                                {CONNECTION_LABELS[connectionStatus]}
+                            </span>
               </div>
 
               <HeaderAuth />
@@ -168,24 +175,24 @@ function App() {
                   <section className="content-card">
                     <div className="card-header">
                       <div>
-                    <span className="section-eyebrow">
-                      BALL BY BALL
-                    </span>
+                                        <span className="section-eyebrow">
+                                            BALL BY BALL
+                                        </span>
 
                         <h2>Live commentary</h2>
                       </div>
 
                       <span className="feed-status">
-                    <span
-                        className={
-                          connected
-                              ? 'feed-dot'
-                              : 'feed-dot feed-dot-offline'
-                        }
-                    />
+                                        <span
+                                            className={
+                                              connected
+                                                  ? 'feed-dot'
+                                                  : 'feed-dot feed-dot-offline'
+                                            }
+                                        />
 
                         {connected ? 'Live' : 'Recovering'}
-                  </span>
+                                    </span>
                     </div>
 
                     <div className="commentary-notice">
@@ -212,8 +219,8 @@ function App() {
                                 <span
                                     className={`ball-chip ball-${getBallCategory(ball)}`}
                                 >
-                          {getBallLabel(ball)}
-                        </span>
+                                                    {getBallLabel(ball)}
+                                                </span>
 
                                 <div className="commentary-text">
                                   <p>
@@ -221,13 +228,13 @@ function App() {
                                   </p>
 
                                   <span>
-                            Innings {ball.innings}
+                                                        Innings {ball.innings}
                                     {' · '}
                                     {ball.scoreAfter}/
                                     {ball.wicketsAfter}
                                     {' · '}
                                     Match #{ball.cycleNumber}
-                          </span>
+                                                    </span>
                                 </div>
                               </article>
                           ))}
@@ -237,7 +244,7 @@ function App() {
 
                   <aside
                       className="match-sidebar"
-                      aria-label="Match predictions, leaderboard and stream information"
+                      aria-label="Match predictions, leaderboard, fan chat and stream information"
                   >
                     <PredictionPanel matchId={match.id} />
 
@@ -246,12 +253,21 @@ function App() {
                         connectionStatus={connectionStatus}
                     />
 
+                    <ChatPanel
+                        key={match.id}
+                        matchId={match.id}
+                        messages={chatMessages}
+                        loading={chatLoading}
+                        error={chatError}
+                        connectionStatus={connectionStatus}
+                    />
+
                     <section className="content-card stream-card">
                       <div className="card-header">
                         <div>
-                      <span className="section-eyebrow">
-                        LIVE TECHNOLOGY
-                      </span>
+                                            <span className="section-eyebrow">
+                                                LIVE TECHNOLOGY
+                                            </span>
 
                           <h2>Match stream</h2>
                         </div>
@@ -266,10 +282,10 @@ function App() {
                         <Radio size={38} />
 
                         <span>
-                      {connected
-                          ? 'Receiving live updates'
-                          : CONNECTION_LABELS[connectionStatus]}
-                    </span>
+                                            {connected
+                                                ? 'Receiving live updates'
+                                                : CONNECTION_LABELS[connectionStatus]}
+                                        </span>
                       </div>
 
                       <div className="stream-stat">
@@ -314,9 +330,9 @@ function App() {
         </main>
 
         <footer className="site-footer">
-        <span>
-          Krikbuzz Live · Cricket without interruption
-        </span>
+                <span>
+                    Krikbuzz Live · Cricket without interruption
+                </span>
 
           <span>Real-time simulated cricket</span>
         </footer>

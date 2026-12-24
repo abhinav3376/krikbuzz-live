@@ -131,6 +131,7 @@ public class SecurityConfig {
                                 "/api/matches/*/balls",
                                 "/api/matches/*/leaderboard",
                                 "/api/matches/*/prediction-window",
+                                "/api/matches/*/chat",
                                 "/ws"
                         ).permitAll()
 
