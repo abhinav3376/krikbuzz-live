@@ -7,6 +7,7 @@ import com.krikbuzz.live.match.repository.*;
 import com.krikbuzz.live.match.scoring.DeliveryOutcome;
 import com.krikbuzz.live.match.scoring.ScoringEngine;
 import com.krikbuzz.live.match.scoring.ScoringResult;
+import com.krikbuzz.live.prediction.service.PredictionSettlementService;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -27,6 +28,7 @@ public class BallProcessingService {
     private final BallRepository ballRepository;
     private final PlayerRepository playerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final PredictionSettlementService predictionSettlementService;
 
     private final ScoringEngine scoringEngine = new ScoringEngine();
 
@@ -55,14 +57,18 @@ public class BallProcessingService {
                 .orElseThrow(() ->
                         new IllegalStateException("No active innings"));
 
-        Over latestOver = overRepository
-                .findFirstByInningsIdOrderByOverNumberDesc(
-                        innings.getId())
+        int currentOverNumber = innings.getLegalBalls() / 6 + 1;
+
+        Over currentOver = overRepository
+                .findByInningsIdAndOverNumber(
+                        innings.getId(),
+                        currentOverNumber
+                )
                 .orElseThrow(() ->
                         new IllegalStateException("No active over"));
 
         Over over = overRepository
-                .findByIdForUpdate(latestOver.getId())
+                .findByIdForUpdate(currentOver.getId())
                 .orElseThrow();
 
         char battingSide = innings.getBattingSide();
@@ -163,6 +169,13 @@ public class BallProcessingService {
         if (result.inningsComplete()) {
 
             over.markScored();
+
+            predictionSettlementService.settleOver(over);
+
+            predictionSettlementService.cancelUnplayedOvers(
+                    innings.getId()
+            );
+
             completeInnings(match, cycle, innings);
 
         } else {
@@ -179,14 +192,25 @@ public class BallProcessingService {
 
                 over.markScored();
 
+                predictionSettlementService.settleOver(over);
+
                 changeBowler(innings, bowlers);
 
-                overRepository.save(
-                        new Over(
+                int nextOverNumber = over.getOverNumber() + 1;
+
+                overRepository
+                        .findByInningsIdAndOverNumber(
                                 innings.getId(),
-                                over.getOverNumber() + 1
+                                nextOverNumber
                         )
-                );
+                        .orElseGet(() ->
+                                overRepository.save(
+                                        new Over(
+                                                innings.getId(),
+                                                nextOverNumber
+                                        )
+                                )
+                        );
             }
         }
 

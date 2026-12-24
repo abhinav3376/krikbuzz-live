@@ -34,10 +34,10 @@ class DemoMatchIntegrationTest {
                 SELECT COUNT(*)
                 FROM flyway_schema_history
                 WHERE success = true
-                AND version IN ('1', '2')
+                AND version IN ('1', '2', '3', '4')
                 """, Long.class);
 
-        assertThat(count).isEqualTo(2L);
+        assertThat(count).isEqualTo(4L);
     }
 
     @Test

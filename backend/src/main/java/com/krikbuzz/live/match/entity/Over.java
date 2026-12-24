@@ -53,6 +53,7 @@ public class Over {
     }
 
     public void lock() {
+
         if (status != OverStatus.OPEN) {
             throw new IllegalStateException("Over cannot be locked");
         }
@@ -61,8 +62,11 @@ public class Over {
         this.startedAt = Instant.now();
     }
 
-    public void recordDelivery(int runs, boolean legal,
-                               boolean wicket) {
+    public void recordDelivery(
+            int runs,
+            boolean legal,
+            boolean wicket
+    ) {
 
         if (status != OverStatus.LOCKED || legalBalls >= 6) {
             throw new IllegalStateException("Over is not active");
@@ -88,11 +92,29 @@ public class Over {
     }
 
     public void markScored() {
+
         if (status != OverStatus.LOCKED) {
             throw new IllegalStateException("Over cannot be scored");
         }
 
         this.status = OverStatus.SCORED;
+        this.completedAt = Instant.now();
+    }
+
+    public void cancel() {
+
+        if (status != OverStatus.OPEN
+                || startedAt != null
+                || legalBalls != 0
+                || totalRuns != 0
+                || wickets != 0) {
+
+            throw new IllegalStateException(
+                    "Only unplayed overs can be cancelled"
+            );
+        }
+
+        this.status = OverStatus.CANCELLED;
         this.completedAt = Instant.now();
     }
 }
