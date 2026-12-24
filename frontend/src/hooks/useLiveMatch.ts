@@ -2,11 +2,18 @@
 import { useEffect, useState } from 'react'
 import { matchApi } from '../api/matchApi'
 import { chatApi } from '../api/chatApi'
+import { commentaryApi } from '../api/commentaryApi'
 import { isBall } from '../utils/ball'
+
 import {
     isChatMessage,
     mergeChatMessages,
 } from '../utils/chat'
+
+import {
+    isCommentaryMessage,
+    mergeCommentaryMessages,
+} from '../utils/commentary'
 
 import type {
     Ball,
@@ -15,14 +22,17 @@ import type {
 } from '../types/match'
 
 import type { ChatMessage } from '../types/chat'
+import type { CommentaryMessage } from '../types/commentary'
 
 const HISTORY_LIMIT = 100
 const CHAT_HISTORY_LIMIT = 50
+const COMMENTARY_HISTORY_LIMIT = 100
 const INITIAL_RETRY_MS = 1000
 const MAX_RETRY_MS = 15000
 const CONNECTION_TIMEOUT_MS = 10000
 const SNAPSHOT_REFRESH_MS = 5000
 const CHAT_REFRESH_MS = 15000
+const COMMENTARY_REFRESH_MS = 15000
 
 interface LiveMatchState {
     match: Match | null
@@ -30,6 +40,9 @@ interface LiveMatchState {
     chatMessages: ChatMessage[]
     chatLoading: boolean
     chatError: string | null
+    commentaryMessages: CommentaryMessage[]
+    commentaryLoading: boolean
+    commentaryError: string | null
     lastSeq: number
     connectionStatus: ConnectionStatus
     loading: boolean
@@ -42,6 +55,9 @@ const initialState: LiveMatchState = {
     chatMessages: [],
     chatLoading: true,
     chatError: null,
+    commentaryMessages: [],
+    commentaryLoading: true,
+    commentaryError: null,
     lastSeq: 0,
     connectionStatus: 'connecting',
     loading: true,
@@ -118,6 +134,8 @@ export function useLiveMatch(
         let refreshing = false
         let refreshingChat = false
         let chatRefreshPending = false
+        let refreshingCommentary = false
+        let commentaryRefreshPending = false
 
         const controller = new AbortController()
 
@@ -196,6 +214,73 @@ export function useLiveMatch(
                 if (chatRefreshPending && !disposed) {
                     chatRefreshPending = false
                     void refreshChatHistory()
+                }
+            }
+        }
+
+        async function refreshCommentaryHistory() {
+            if (disposed) {
+                return
+            }
+
+            if (refreshingCommentary) {
+                commentaryRefreshPending = true
+                return
+            }
+
+            refreshingCommentary = true
+
+            try {
+                const history = await commentaryApi.getHistory(
+                    matchId,
+                    controller.signal,
+                    COMMENTARY_HISTORY_LIMIT,
+                )
+
+                if (disposed) {
+                    return
+                }
+
+                if (
+                    history.matchId !== matchId ||
+                    !Array.isArray(history.commentary) ||
+                    !history.commentary.every(
+                        message =>
+                            isCommentaryMessage(message) &&
+                            message.matchId === matchId,
+                    )
+                ) {
+                    throw new Error('Invalid commentary history.')
+                }
+
+                updateState(previous => ({
+                    ...previous,
+                    commentaryMessages: mergeCommentaryMessages(
+                        previous.commentaryMessages,
+                        history.commentary,
+                        COMMENTARY_HISTORY_LIMIT,
+                    ),
+                    commentaryLoading: false,
+                    commentaryError: null,
+                }))
+            } catch {
+                if (!disposed) {
+                    updateState(previous => ({
+                        ...previous,
+                        commentaryLoading: false,
+                        commentaryError:
+                            'Unable to refresh saved commentary.',
+                    }))
+                }
+            } finally {
+                refreshingCommentary = false
+
+                if (
+                    commentaryRefreshPending &&
+                    !disposed
+                ) {
+                    commentaryRefreshPending = false
+                    void refreshCommentaryHistory()
                 }
             }
         }
@@ -331,6 +416,7 @@ export function useLiveMatch(
                 }))
 
                 void refreshChatHistory()
+                void refreshCommentaryHistory()
             }
 
             currentSocket.onmessage = event => {
@@ -362,6 +448,34 @@ export function useLiveMatch(
                         chatLoading: false,
                     }))
 
+                    return
+                }
+
+                if (isCommentaryMessage(message)) {
+                    if (message.matchId !== matchId) {
+                        return
+                    }
+
+                    updateState(previous => ({
+                        ...previous,
+                        commentaryMessages: mergeCommentaryMessages(
+                            previous.commentaryMessages,
+                            [message],
+                            COMMENTARY_HISTORY_LIMIT,
+                        ),
+                        commentaryLoading: false,
+                    }))
+
+                    return
+                }
+
+                if (
+                    message !== null &&
+                    typeof message === 'object' &&
+                    'type' in message &&
+                    message.type === 'commentary'
+                ) {
+                    void refreshCommentaryHistory()
                     return
                 }
 
@@ -447,6 +561,12 @@ export function useLiveMatch(
                 if (replayTarget < lastSeq) {
                     initialized = false
                     lastSeq = 0
+
+                    updateState(previous => ({
+                        ...previous,
+                        commentaryMessages: [],
+                    }))
+
                     await initialize()
                     return
                 }
@@ -552,10 +672,16 @@ export function useLiveMatch(
         }
 
         void refreshChatHistory()
+        void refreshCommentaryHistory()
 
         const chatRefreshTimer = window.setInterval(
             () => void refreshChatHistory(),
             CHAT_REFRESH_MS,
+        )
+
+        const commentaryRefreshTimer = window.setInterval(
+            () => void refreshCommentaryHistory(),
+            COMMENTARY_REFRESH_MS,
         )
 
         void initialize()
@@ -575,6 +701,7 @@ export function useLiveMatch(
             }
 
             window.clearInterval(chatRefreshTimer)
+            window.clearInterval(commentaryRefreshTimer)
 
             if (socket) {
                 socket.onopen = null

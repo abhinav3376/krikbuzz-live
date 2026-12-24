@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krikbuzz.live.ai.config.AiProperties;
 import com.krikbuzz.live.ai.exception.AiUnavailableException;
+import com.krikbuzz.live.ai.quota.AiQuotaManager;
+import com.krikbuzz.live.ai.quota.AiTaskType;
+import com.krikbuzz.live.ai.quota.AiTokenEstimator;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -15,8 +19,10 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Semaphore;
 
+@Slf4j
 @Component
 public class GeminiClient {
 
@@ -25,15 +31,32 @@ public class GeminiClient {
 
     private final AiProperties properties;
     private final ObjectMapper objectMapper;
+    private final AiQuotaManager quotaManager;
+    private final AiTokenEstimator tokenEstimator;
     private final HttpClient httpClient;
-    private final Semaphore concurrencyLimiter = new Semaphore(4);
+
+    private final Semaphore concurrencyLimiter;
+    private final Semaphore backgroundLimiter;
 
     public GeminiClient(
             AiProperties properties,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            AiQuotaManager quotaManager,
+            AiTokenEstimator tokenEstimator
     ) {
+
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.quotaManager = quotaManager;
+        this.tokenEstimator = tokenEstimator;
+
+        this.concurrencyLimiter = new Semaphore(
+                properties.getMaxConcurrentRequests()
+        );
+
+        this.backgroundLimiter = new Semaphore(
+                properties.getMaxBackgroundConcurrentRequests()
+        );
 
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
@@ -46,39 +69,78 @@ public class GeminiClient {
             int maxOutputTokens
     ) {
 
+        return generate(
+                AiTaskType.MODERATION,
+                systemInstruction,
+                prompt,
+                maxOutputTokens
+        );
+    }
+
+    public String generate(
+            AiTaskType taskType,
+            String systemInstruction,
+            String prompt,
+            int maxOutputTokens
+    ) {
+
+        Objects.requireNonNull(taskType);
+
         if (!properties.isEnabled()) {
+
             throw new AiUnavailableException(
                     "AI functionality is disabled"
             );
         }
 
-        if (systemInstruction == null
-                || systemInstruction.isBlank()
-                || prompt == null
-                || prompt.isBlank()) {
-            throw new IllegalArgumentException(
-                    "AI instructions and prompt are required"
-            );
-        }
+        int reservedTokens = tokenEstimator.estimate(
+                systemInstruction,
+                prompt,
+                maxOutputTokens
+        );
 
-        if (maxOutputTokens < 1 || maxOutputTokens > 2048) {
-            throw new IllegalArgumentException(
-                    "Invalid AI output token limit"
-            );
-        }
+        boolean background = !taskType.isInteractive();
 
-        if (!concurrencyLimiter.tryAcquire()) {
-            throw new AiUnavailableException(
-                    "AI service is currently busy"
-            );
-        }
+        boolean backgroundAcquired = false;
+        boolean concurrencyAcquired = false;
+
+        long startTime = System.nanoTime();
 
         try {
+
+            if (background) {
+
+                backgroundAcquired =
+                        backgroundLimiter.tryAcquire();
+
+                if (!backgroundAcquired) {
+
+                    throw new AiUnavailableException(
+                            "Background AI capacity is currently busy"
+                    );
+                }
+            }
+
+            concurrencyAcquired =
+                    concurrencyLimiter.tryAcquire();
+
+            if (!concurrencyAcquired) {
+
+                throw new AiUnavailableException(
+                        "AI service is currently busy"
+                );
+            }
+
+            String model =
+                    properties.getModelFor(taskType);
 
             Map<String, Object> requestBody = Map.of(
                     "systemInstruction", Map.of(
                             "parts", List.of(
-                                    Map.of("text", systemInstruction)
+                                    Map.of(
+                                            "text",
+                                            systemInstruction
+                                    )
                             )
                     ),
                     "contents", List.of(
@@ -99,9 +161,7 @@ public class GeminiClient {
                     objectMapper.writeValueAsString(requestBody);
 
             URI uri = URI.create(
-                    BASE_URL
-                            + properties.getModel()
-                            + ":generateContent"
+                    BASE_URL + model + ":generateContent"
             );
 
             HttpRequest request = HttpRequest.newBuilder()
@@ -109,25 +169,82 @@ public class GeminiClient {
                     .timeout(Duration.ofSeconds(
                             properties.getTimeoutSeconds()
                     ))
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .header("x-goog-api-key", properties.getApiKey())
-                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
+                    .header(
+                            "Content-Type",
+                            "application/json"
+                    )
+                    .header(
+                            "Accept",
+                            "application/json"
+                    )
+                    .header(
+                            "x-goog-api-key",
+                            properties.getApiKey()
+                    )
+                    .POST(
+                            HttpRequest.BodyPublishers
+                                    .ofString(jsonBody)
+                    )
                     .build();
+
+            quotaManager.reserve(
+                    taskType,
+                    reservedTokens
+            );
 
             HttpResponse<String> response = httpClient.send(
                     request,
                     HttpResponse.BodyHandlers.ofString()
             );
 
-            if (response.statusCode() != 200) {
+            int status = response.statusCode();
+
+            if (status == 429) {
+
+                try {
+
+                    quotaManager.activateCooldown(taskType);
+
+                } catch (RuntimeException exception) {
+
+                    log.error(
+                            "Unable to persist AI provider cooldown: model={}",
+                            model
+                    );
+                }
+
+                log.warn(
+                        "AI provider rate limit reached: task={}, model={}",
+                        taskType,
+                        model
+                );
+
                 throw new AiUnavailableException(
-                        "AI provider request failed",
-                        response.statusCode()
+                        "AI provider rate limit reached",
+                        status
                 );
             }
 
-            return extractText(response.body());
+            if (status != 200) {
+
+                throw new AiUnavailableException(
+                        "AI provider request failed",
+                        status
+                );
+            }
+
+            String generatedText =
+                    extractText(response.body());
+
+            log.debug(
+                    "AI request completed: task={}, model={}, reservedTokens={}, elapsedMs={}",
+                    taskType,
+                    model,
+                    reservedTokens,
+                    elapsedMilliseconds(startTime)
+            );
+
+            return generatedText;
 
         } catch (InterruptedException exception) {
 
@@ -147,18 +264,27 @@ public class GeminiClient {
 
         } finally {
 
-            concurrencyLimiter.release();
+            if (concurrencyAcquired) {
+                concurrencyLimiter.release();
+            }
+
+            if (backgroundAcquired) {
+                backgroundLimiter.release();
+            }
         }
     }
 
     private String extractText(String responseBody)
             throws IOException {
 
-        JsonNode root = objectMapper.readTree(responseBody);
+        JsonNode root =
+                objectMapper.readTree(responseBody);
 
-        JsonNode candidate = root.path("candidates").path(0);
+        JsonNode candidate =
+                root.path("candidates").path(0);
 
         if (candidate.isMissingNode()) {
+
             throw new AiUnavailableException(
                     "AI provider returned no response"
             );
@@ -168,6 +294,7 @@ public class GeminiClient {
                 candidate.path("finishReason").asText();
 
         if (!"STOP".equals(finishReason)) {
+
             throw new AiUnavailableException(
                     "AI response was incomplete or blocked"
             );
@@ -188,18 +315,28 @@ public class GeminiClient {
                     result.append(" ");
                 }
 
-                result.append(part.path("text").asText());
+                result.append(
+                        part.path("text").asText()
+                );
             }
         }
 
-        String generatedText = result.toString().strip();
+        String generatedText =
+                result.toString().strip();
 
         if (generatedText.isBlank()) {
+
             throw new AiUnavailableException(
                     "AI provider returned empty content"
             );
         }
 
         return generatedText;
+    }
+
+    private long elapsedMilliseconds(long startTime) {
+
+        return (System.nanoTime() - startTime)
+                / 1_000_000;
     }
 }

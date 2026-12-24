@@ -1,14 +1,15 @@
 
 import {
-  Activity,
-  ArrowUpRight,
-  CircleAlert,
-  CircleDot,
-  LoaderCircle,
-  Radio,
-  RefreshCw,
-  Wifi,
-  WifiOff,
+    Activity,
+    ArrowUpRight,
+    CircleAlert,
+    CircleDot,
+    LoaderCircle,
+    Radio,
+    RefreshCw,
+    Sparkles,
+    Wifi,
+    WifiOff,
 } from 'lucide-react'
 
 import { useLiveMatch } from './hooks/useLiveMatch'
@@ -19,9 +20,9 @@ import LeaderboardPanel from './features/leaderboard/LeaderboardPanel'
 import ChatPanel from './features/chat/ChatPanel'
 
 import {
-  getBallCategory,
-  getBallDescription,
-  getBallLabel,
+    getBallCategory,
+    getBallDescription,
+    getBallLabel,
 } from './utils/ball'
 
 import type { ConnectionStatus } from './types/match'
@@ -29,315 +30,392 @@ import type { ConnectionStatus } from './types/match'
 import './App.css'
 
 const CONNECTION_LABELS: Record<ConnectionStatus, string> = {
-  connecting: 'Connecting',
-  connected: 'Connected',
-  'catching-up': 'Catching up',
-  reconnecting: 'Reconnecting',
-  disconnected: 'Disconnected',
+    connecting: 'Connecting',
+    connected: 'Connected',
+    'catching-up': 'Catching up',
+    reconnecting: 'Reconnecting',
+    disconnected: 'Disconnected',
 }
 
 function App() {
-  const {
-    match,
-    balls,
-    lastSeq,
-    connectionStatus,
-    loading,
-    error,
-    chatMessages,
-    chatLoading,
-    chatError,
-  } = useLiveMatch('demo')
+    const {
+        match,
+        balls,
+        lastSeq,
+        connectionStatus,
+        loading,
+        error,
+        chatMessages,
+        chatLoading,
+        chatError,
+        commentaryMessages,
+        commentaryLoading,
+        commentaryError,
+    } = useLiveMatch('demo')
 
-  const connected = connectionStatus === 'connected'
+    const connected = connectionStatus === 'connected'
 
-  const recentFeed = balls.slice(-20).reverse()
+    const recentFeed = balls.slice(-20).reverse()
 
-  return (
-      <div className="app-shell">
-        <a className="skip-link" href="#main-content">
-          Skip to main content
-        </a>
+    const commentaryBySequence = new Map(
+        commentaryMessages.map(message => [
+            message.seq,
+            message,
+        ]),
+    )
 
-        <header className="site-header">
-          <div className="header-inner">
-            <a className="brand" href="/">
+    return (
+        <div className="app-shell">
+            <a className="skip-link" href="#main-content">
+                Skip to main content
+            </a>
+
+            <header className="site-header">
+                <div className="header-inner">
+                    <a className="brand" href="/">
                         <span className="brand-icon">
                             <Activity size={25} strokeWidth={2.8} />
                         </span>
 
-              <div className="brand-text">
+                        <div className="brand-text">
                             <span className="brand-name">
                                 krikbuzz<span>live</span>
                             </span>
 
-                <span className="brand-tagline">
+                            <span className="brand-tagline">
                                 Every ball. Every moment.
                             </span>
-              </div>
-            </a>
+                        </div>
+                    </a>
 
-            <div className="header-actions">
-              <div
-                  className={`connection-indicator connection-${connectionStatus}`}
-                  role="status"
-                  title={CONNECTION_LABELS[connectionStatus]}
-              >
-                {connected ? (
-                    <Wifi size={16} />
-                ) : connectionStatus === 'disconnected' ? (
-                    <WifiOff size={16} />
-                ) : (
-                    <RefreshCw
-                        size={16}
-                        className="spin"
-                    />
-                )}
+                    <div className="header-actions">
+                        <div
+                            className={`connection-indicator connection-${connectionStatus}`}
+                            role="status"
+                            title={CONNECTION_LABELS[connectionStatus]}
+                        >
+                            {connected ? (
+                                <Wifi size={16} />
+                            ) : connectionStatus === 'disconnected' ? (
+                                <WifiOff size={16} />
+                            ) : (
+                                <RefreshCw
+                                    size={16}
+                                    className="spin"
+                                />
+                            )}
 
-                <span>
+                            <span>
                                 {CONNECTION_LABELS[connectionStatus]}
                             </span>
-              </div>
+                        </div>
 
-              <HeaderAuth />
-            </div>
-          </div>
-        </header>
-
-        <main id="main-content" className="main-container">
-          <section className="page-intro">
-            <div>
-              <div className="section-eyebrow intro-eyebrow">
-                <Radio size={15} />
-                THE GAME. AS IT HAPPENS.
-              </div>
-
-              <h1>Match Centre</h1>
-
-              <p>
-                Live cricket, real-time action and every
-                delivery in one place.
-              </p>
-            </div>
-
-            <div className="match-type-badge">
-              <CircleDot size={16} />
-              Always-live demo
-            </div>
-          </section>
-
-          {error && (
-              <div className="error-banner" role="alert">
-                <CircleAlert size={20} />
-
-                <div>
-                  <strong>Connection interrupted</strong>
-                  <p>{error}</p>
-                  <p>Automatic recovery is enabled.</p>
+                        <HeaderAuth />
+                    </div>
                 </div>
-              </div>
-          )}
+            </header>
 
-          {loading && !match && (
-              <section
-                  className="state-panel"
-                  aria-label="Loading match"
-              >
-                <LoaderCircle
-                    size={34}
-                    className="spin accent-value"
-                />
+            <main id="main-content" className="main-container">
+                <section className="page-intro">
+                    <div>
+                        <div className="section-eyebrow intro-eyebrow">
+                            <Radio size={15} />
+                            THE GAME. AS IT HAPPENS.
+                        </div>
 
-                <h2>Getting you to the crease</h2>
+                        <h1>Match Centre</h1>
 
-                <p>Loading the latest match information...</p>
-              </section>
-          )}
+                        <p>
+                            Live cricket, real-time action and every
+                            delivery in one place.
+                        </p>
+                    </div>
 
-          {!loading && !match && (
-              <section className="state-panel">
-                <WifiOff size={34} />
+                    <div className="match-type-badge">
+                        <CircleDot size={16} />
+                        Always-live demo
+                    </div>
+                </section>
 
-                <h2>Waiting for the live match</h2>
+                {error && (
+                    <div className="error-banner" role="alert">
+                        <CircleAlert size={20} />
 
-                <p>
-                  We will reconnect automatically when
-                  the server becomes available.
-                </p>
-              </section>
-          )}
+                        <div>
+                            <strong>Connection interrupted</strong>
+                            <p>{error}</p>
+                            <p>Automatic recovery is enabled.</p>
+                        </div>
+                    </div>
+                )}
 
-          {match && (
-              <>
-                <Scoreboard match={match} balls={balls} />
+                {loading && !match && (
+                    <section
+                        className="state-panel"
+                        aria-label="Loading match"
+                    >
+                        <LoaderCircle
+                            size={34}
+                            className="spin accent-value"
+                        />
 
-                <div className="match-content-grid">
-                  <section className="content-card">
-                    <div className="card-header">
-                      <div>
+                        <h2>Getting you to the crease</h2>
+
+                        <p>Loading the latest match information...</p>
+                    </section>
+                )}
+
+                {!loading && !match && (
+                    <section className="state-panel">
+                        <WifiOff size={34} />
+
+                        <h2>Waiting for the live match</h2>
+
+                        <p>
+                            We will reconnect automatically when
+                            the server becomes available.
+                        </p>
+                    </section>
+                )}
+
+                {match && (
+                    <>
+                        <Scoreboard match={match} balls={balls} />
+
+                        <div className="match-content-grid">
+                            <section className="content-card">
+                                <div className="card-header">
+                                    <div>
                                         <span className="section-eyebrow">
                                             BALL BY BALL
                                         </span>
 
-                        <h2>Live commentary</h2>
-                      </div>
+                                        <h2>Live commentary</h2>
+                                    </div>
 
-                      <span className="feed-status">
+                                    <span className="feed-status">
                                         <span
                                             className={
-                                              connected
-                                                  ? 'feed-dot'
-                                                  : 'feed-dot feed-dot-offline'
+                                                connected
+                                                    ? 'feed-dot'
+                                                    : 'feed-dot feed-dot-offline'
                                             }
                                         />
 
-                        {connected ? 'Live' : 'Recovering'}
+                                        {connected ? 'Live' : 'Recovering'}
                                     </span>
-                    </div>
-
-                    <div className="commentary-notice">
-                      <Activity size={14} />
-                      Match-event commentary
-                    </div>
-
-                    {recentFeed.length === 0 ? (
-                        <div className="empty-state">
-                          Waiting for the first delivery.
-                        </div>
-                    ) : (
-                        <div className="commentary-list">
-                          {recentFeed.map(ball => (
-                              <article
-                                  key={ball.seq}
-                                  className="commentary-item"
-                              >
-                                <div className="delivery-position">
-                                  <strong>{ball.overs}</strong>
-                                  <span>#{ball.seq}</span>
                                 </div>
 
-                                <span
-                                    className={`ball-chip ball-${getBallCategory(ball)}`}
-                                >
-                                                    {getBallLabel(ball)}
-                                                </span>
+                                <div className="commentary-notice">
+                                    <Sparkles size={14} />
+                                    AI-assisted commentary with factual fallback
+                                </div>
 
-                                <div className="commentary-text">
-                                  <p>
-                                    {getBallDescription(ball)}
-                                  </p>
+                                {commentaryLoading && (
+                                    <div
+                                        className="commentary-notice"
+                                        role="status"
+                                    >
+                                        <LoaderCircle
+                                            size={14}
+                                            className="spin"
+                                        />
 
-                                  <span>
-                                                        Innings {ball.innings}
-                                    {' · '}
-                                    {ball.scoreAfter}/
-                                    {ball.wicketsAfter}
-                                    {' · '}
-                                    Match #{ball.cycleNumber}
+                                        Synchronizing saved commentary...
+                                    </div>
+                                )}
+
+                                {commentaryError && (
+                                    <div
+                                        className="commentary-notice"
+                                        role="status"
+                                    >
+                                        <CircleAlert size={14} />
+
+                                        Saved commentary temporarily
+                                        unavailable. Ball updates continue.
+                                    </div>
+                                )}
+
+                                {recentFeed.length === 0 ? (
+                                    <div className="empty-state">
+                                        Waiting for the first delivery.
+                                    </div>
+                                ) : (
+                                    <div className="commentary-list">
+                                        {recentFeed.map(ball => {
+                                            const commentary =
+                                                commentaryBySequence.get(
+                                                    ball.seq,
+                                                )
+
+                                            const aiAssisted =
+                                                commentary?.source === 'AI'
+
+                                            return (
+                                                <article
+                                                    key={ball.seq}
+                                                    className="commentary-item"
+                                                >
+                                                    <div className="delivery-position">
+                                                        <strong>
+                                                            {ball.overs}
+                                                        </strong>
+
+                                                        <span>
+                                                            #{ball.seq}
+                                                        </span>
+                                                    </div>
+
+                                                    <span
+                                                        className={`ball-chip ball-${getBallCategory(ball)}`}
+                                                    >
+                                                        {getBallLabel(ball)}
                                                     </span>
-                                </div>
-                              </article>
-                          ))}
-                        </div>
-                    )}
-                  </section>
 
-                  <aside
-                      className="match-sidebar"
-                      aria-label="Match predictions, leaderboard, fan chat and stream information"
-                  >
-                    <PredictionPanel matchId={match.id} />
+                                                    <div className="commentary-text">
+                                                        <p>
+                                                            {commentary?.commentary ??
+                                                                getBallDescription(ball)}
+                                                        </p>
 
-                    <LeaderboardPanel
-                        match={match}
-                        connectionStatus={connectionStatus}
-                    />
+                                                        <span>
+                                                            Innings {ball.innings}
+                                                            {' · '}
+                                                            {ball.scoreAfter}/
+                                                            {ball.wicketsAfter}
+                                                            {' · '}
+                                                            Match #{ball.cycleNumber}
+                                                            {' · '}
 
-                    <ChatPanel
-                        key={match.id}
-                        matchId={match.id}
-                        messages={chatMessages}
-                        loading={chatLoading}
-                        error={chatError}
-                        connectionStatus={connectionStatus}
-                    />
+                                                            {aiAssisted ? (
+                                                                <strong
+                                                                    className="accent-value"
+                                                                    title={
+                                                                        commentary.model ??
+                                                                        'AI-assisted commentary'
+                                                                    }
+                                                                >
+                                                                    AI-assisted
+                                                                </strong>
+                                                            ) : commentary ? (
+                                                                'Factual fallback'
+                                                            ) : (
+                                                                'Ball data'
+                                                            )}
+                                                        </span>
+                                                    </div>
+                                                </article>
+                                            )
+                                        })}
+                                    </div>
+                                )}
+                            </section>
 
-                    <section className="content-card stream-card">
-                      <div className="card-header">
-                        <div>
+                            <aside
+                                className="match-sidebar"
+                                aria-label="Match predictions, leaderboard, fan chat and stream information"
+                            >
+                                <PredictionPanel matchId={match.id} />
+
+                                <LeaderboardPanel
+                                    match={match}
+                                    connectionStatus={connectionStatus}
+                                />
+
+                                <ChatPanel
+                                    key={match.id}
+                                    matchId={match.id}
+                                    messages={chatMessages}
+                                    loading={chatLoading}
+                                    error={chatError}
+                                    connectionStatus={connectionStatus}
+                                />
+
+                                <section className="content-card stream-card">
+                                    <div className="card-header">
+                                        <div>
                                             <span className="section-eyebrow">
                                                 LIVE TECHNOLOGY
                                             </span>
 
-                          <h2>Match stream</h2>
-                        </div>
+                                            <h2>Match stream</h2>
+                                        </div>
 
-                        <ArrowUpRight
-                            size={20}
-                            className="accent-value"
-                        />
-                      </div>
+                                        <ArrowUpRight
+                                            size={20}
+                                            className="accent-value"
+                                        />
+                                    </div>
 
-                      <div className="stream-visual">
-                        <Radio size={38} />
+                                    <div className="stream-visual">
+                                        <Radio size={38} />
 
-                        <span>
+                                        <span>
                                             {connected
                                                 ? 'Receiving live updates'
                                                 : CONNECTION_LABELS[connectionStatus]}
                                         </span>
-                      </div>
+                                    </div>
 
-                      <div className="stream-stat">
-                        <span>Connection</span>
+                                    <div className="stream-stat">
+                                        <span>Connection</span>
 
-                        <strong>
-                          {CONNECTION_LABELS[connectionStatus]}
-                        </strong>
-                      </div>
+                                        <strong>
+                                            {CONNECTION_LABELS[connectionStatus]}
+                                        </strong>
+                                    </div>
 
-                      <div className="stream-stat">
-                        <span>Last delivery sequence</span>
+                                    <div className="stream-stat">
+                                        <span>Last delivery sequence</span>
 
-                        <strong>
-                          {lastSeq.toLocaleString()}
-                        </strong>
-                      </div>
+                                        <strong>
+                                            {lastSeq.toLocaleString()}
+                                        </strong>
+                                    </div>
 
-                      <div className="stream-stat">
-                        <span>Buffered deliveries</span>
+                                    <div className="stream-stat">
+                                        <span>Buffered deliveries</span>
 
-                        <strong>{balls.length}</strong>
-                      </div>
+                                        <strong>{balls.length}</strong>
+                                    </div>
 
-                      <div className="stream-stat">
-                        <span>Recovery</span>
+                                    <div className="stream-stat">
+                                        <span>Saved commentary</span>
 
-                        <strong className="accent-value">
-                          Automatic
-                        </strong>
-                      </div>
+                                        <strong>
+                                            {commentaryMessages.length}
+                                        </strong>
+                                    </div>
 
-                      <p className="stream-description">
-                        Missed deliveries are recovered in
-                        sequence when your connection returns.
-                      </p>
-                    </section>
-                  </aside>
-                </div>
-              </>
-          )}
-        </main>
+                                    <div className="stream-stat">
+                                        <span>Recovery</span>
 
-        <footer className="site-footer">
+                                        <strong className="accent-value">
+                                            Automatic
+                                        </strong>
+                                    </div>
+
+                                    <p className="stream-description">
+                                        Missed deliveries are recovered in
+                                        sequence when your connection returns.
+                                    </p>
+                                </section>
+                            </aside>
+                        </div>
+                    </>
+                )}
+            </main>
+
+            <footer className="site-footer">
                 <span>
                     Krikbuzz Live · Cricket without interruption
                 </span>
 
-          <span>Real-time simulated cricket</span>
-        </footer>
-      </div>
-  )
+                <span>Real-time simulated cricket</span>
+            </footer>
+        </div>
+    )
 }
 
 export default App
