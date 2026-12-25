@@ -1,4 +1,3 @@
-
 package com.krikbuzz.live.config;
 
 import com.krikbuzz.live.auth.repository.UserRepository;
@@ -115,6 +114,16 @@ public class SecurityConfig {
 
                         .dispatcherTypeMatchers(
                                 DispatcherType.ERROR
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/",
+                                "/index.html",
+                                "/assets/**",
+                                "/favicon.ico",
+                                "/vite.svg",
+                                "/robots.txt"
                         ).permitAll()
 
                         .requestMatchers(

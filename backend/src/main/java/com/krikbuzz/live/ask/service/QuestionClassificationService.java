@@ -1,3 +1,4 @@
+
 package com.krikbuzz.live.ask.service;
 
 import com.krikbuzz.live.ask.dto.ClassifiedQuestion;
@@ -15,6 +16,8 @@ public class QuestionClassificationService {
 
     private final RuleBasedQuestionClassifier ruleBasedClassifier;
 
+    private final PlayerQuestionClassifier playerQuestionClassifier;
+
     private final AiQuestionClassifier aiClassifier;
 
     public ClassifiedQuestion classify(
@@ -28,6 +31,17 @@ public class QuestionClassificationService {
         if (ruleBasedResult.isPresent()) {
 
             return ruleBasedResult.get();
+        }
+
+        Optional<ClassifiedQuestion> playerResult =
+                playerQuestionClassifier.classify(
+                        question,
+                        playerNames
+                );
+
+        if (playerResult.isPresent()) {
+
+            return playerResult.get();
         }
 
         return aiClassifier.classify(
