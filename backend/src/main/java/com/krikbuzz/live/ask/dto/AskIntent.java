@@ -1,0 +1,53 @@
+package com.krikbuzz.live.ask.dto;
+
+public enum AskIntent {
+
+    CURRENT_SCORE,
+
+    CURRENT_RUN_RATE,
+
+    CURRENT_WICKETS,
+
+    CURRENT_OVERS,
+
+    BATTING_TEAM,
+
+    BOWLING_TEAM,
+
+    CURRENT_BATTERS,
+
+    CURRENT_BOWLER,
+
+    TOP_BATTER,
+
+    TOP_BOWLER,
+
+    PLAYER_RUNS,
+
+    PLAYER_WICKETS,
+
+    PLAYER_BATTING_STATS,
+
+    PLAYER_BOWLING_STATS,
+
+    MATCH_BOUNDARIES,
+
+    MATCH_EXTRAS,
+
+    LAST_BALL,
+
+    LAST_OVER,
+
+    TARGET,
+
+    RUNS_REQUIRED,
+
+    BALLS_REMAINING,
+
+    REQUIRED_RUN_RATE,
+
+    INNINGS_SUMMARY,
+
+    UNSUPPORTED
+
+}

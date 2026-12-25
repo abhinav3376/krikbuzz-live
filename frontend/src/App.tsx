@@ -18,6 +18,7 @@ import HeaderAuth from './features/auth/HeaderAuth'
 import PredictionPanel from './features/predictions/PredictionPanel'
 import LeaderboardPanel from './features/leaderboard/LeaderboardPanel'
 import ChatPanel from './features/chat/ChatPanel'
+import AskPanel from './features/ask/AskPanel'
 
 import {
     getBallCategory,
@@ -314,13 +315,18 @@ function App() {
 
                             <aside
                                 className="match-sidebar"
-                                aria-label="Match predictions, leaderboard, fan chat and stream information"
+                                aria-label="Match predictions, leaderboard, Ask Match, fan chat and stream information"
                             >
                                 <PredictionPanel matchId={match.id} />
 
                                 <LeaderboardPanel
                                     match={match}
                                     connectionStatus={connectionStatus}
+                                />
+
+                                <AskPanel
+                                    key={`ask-${match.id}`}
+                                    matchId={match.id}
                                 />
 
                                 <ChatPanel
