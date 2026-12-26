@@ -24,9 +24,9 @@ import type {
 import type { ChatMessage } from '../types/chat'
 import type { CommentaryMessage } from '../types/commentary'
 
-const HISTORY_LIMIT = 100
+const HISTORY_LIMIT = 200
 const CHAT_HISTORY_LIMIT = 50
-const COMMENTARY_HISTORY_LIMIT = 100
+const COMMENTARY_HISTORY_LIMIT = 200
 const INITIAL_RETRY_MS = 1000
 const MAX_RETRY_MS = 15000
 const CONNECTION_TIMEOUT_MS = 10000

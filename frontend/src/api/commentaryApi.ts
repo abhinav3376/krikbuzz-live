@@ -9,7 +9,7 @@ export const commentaryApi = {
     getHistory(
         matchId: string,
         signal?: AbortSignal,
-        limit: number = 100,
+        limit: number = 200,
     ): Promise<CommentaryHistoryResponse> {
         const params = new URLSearchParams({
             limit: String(limit),

@@ -48,7 +48,7 @@ export function isCommentaryMessage(
 export function mergeCommentaryMessages(
     existing: CommentaryMessage[],
     incoming: CommentaryMessage[],
-    limit: number = 100,
+    limit: number = 200,
 ): CommentaryMessage[] {
     const messages =
         new Map<string, CommentaryMessage>()
