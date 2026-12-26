@@ -17,6 +17,7 @@ import {
 interface ScoreboardProps {
     match: Match
     balls: Ball[]
+    offline?: boolean
 }
 
 function getTeamFlag(team: string): string {
@@ -33,6 +34,7 @@ function getTeamFlag(team: string): string {
 export default function Scoreboard({
                                        match,
                                        balls,
+                                       offline = false,
                                    }: ScoreboardProps) {
     const totalLegalBalls = match.oversPerInnings * 6
 
@@ -62,13 +64,13 @@ export default function Scoreboard({
     return (
         <section
             className="scoreboard"
-            aria-label="Live match scoreboard"
+            aria-label={offline ? "Saved match scoreboard" : "Live match scoreboard"}
         >
             <div className="scoreboard-header">
                 <div className="match-meta">
-          <span className="live-badge">
-            <span className="live-dot" />
-              {match.status}
+          <span className={offline ? "live-badge saved-score-badge" : "live-badge"}>
+            {!offline && <span className="live-dot" />}
+              {offline ? "SAVED SCORECARD" : match.status}
           </span>
 
                     <span className="meta-divider" />

@@ -123,7 +123,10 @@ public class SecurityConfig {
                                 "/assets/**",
                                 "/favicon.ico",
                                 "/vite.svg",
-                                "/robots.txt"
+                                "/robots.txt",
+                                "/sw.js",
+                                "/manifest.webmanifest",
+                                "/icons/**"
                         ).permitAll()
 
                         .requestMatchers(

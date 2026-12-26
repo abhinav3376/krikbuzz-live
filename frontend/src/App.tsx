@@ -13,6 +13,9 @@ import {
 } from 'lucide-react'
 
 import { useLiveMatch } from './hooks/useLiveMatch'
+import { useNetworkStatus } from './hooks/useNetworkStatus'
+import { useOfflineScorecard } from './hooks/useOfflineScorecard'
+import OfflineBanner from './features/offline/OfflineBanner'
 import Scoreboard from './features/match/Scoreboard'
 import HeaderAuth from './features/auth/HeaderAuth'
 import PredictionPanel from './features/predictions/PredictionPanel'
@@ -58,7 +61,34 @@ function App() {
         summaryError,
     } = useLiveMatch('demo')
 
-    const connected = connectionStatus === 'connected'
+    const online = useNetworkStatus()
+
+    const connected =
+        online && connectionStatus === 'connected'
+
+    const {
+        cachedScorecard,
+        cacheLoading,
+        lastSavedAt,
+    } = useOfflineScorecard({
+        matchId: 'demo',
+        match,
+        balls,
+        connected,
+    })
+
+    const offlineMode =
+        !online ||
+        connectionStatus === 'disconnected' ||
+        connectionStatus === 'reconnecting' ||
+        connectionStatus === 'catching-up' ||
+        (!connected && cachedScorecard !== null)
+
+    const offlineMatch =
+        match ?? cachedScorecard?.match ?? null
+
+    const offlineBalls =
+        match ? balls : cachedScorecard?.balls ?? []
 
     const recentFeed = balls.slice(-20).reverse()
 
@@ -95,13 +125,13 @@ function App() {
 
                     <div className="header-actions">
                         <div
-                            className={`connection-indicator connection-${connectionStatus}`}
+                            className={`connection-indicator connection-${!online ? 'disconnected' : connectionStatus}`}
                             role="status"
-                            title={CONNECTION_LABELS[connectionStatus]}
+                            title={!online ? 'Offline' : CONNECTION_LABELS[connectionStatus]}
                         >
                             {connected ? (
                                 <Wifi size={16} />
-                            ) : connectionStatus === 'disconnected' ? (
+                            ) : !online || connectionStatus === 'disconnected' ? (
                                 <WifiOff size={16} />
                             ) : (
                                 <RefreshCw
@@ -111,11 +141,11 @@ function App() {
                             )}
 
                             <span>
-                                {CONNECTION_LABELS[connectionStatus]}
+                                {!online ? 'Offline' : CONNECTION_LABELS[connectionStatus]}
                             </span>
                         </div>
 
-                        <HeaderAuth />
+                        {!offlineMode && <HeaderAuth />}
                     </div>
                 </div>
             </header>
@@ -138,11 +168,54 @@ function App() {
 
                     <div className="match-type-badge">
                         <CircleDot size={16} />
-                        Always-live demo
+                        {offlineMode ? 'Offline scorecard' : 'Always-live demo'}
                     </div>
                 </section>
 
-                {error && (
+                {offlineMode && (
+                    <>
+                        <OfflineBanner
+                            online={online}
+                            savedAt={lastSavedAt}
+                            hasScorecard={offlineMatch !== null}
+                        />
+
+                        {offlineMatch ? (
+                            <Scoreboard
+                                match={offlineMatch}
+                                balls={offlineBalls}
+                                offline
+                            />
+                        ) : (
+                            <section className="state-panel">
+                                <WifiOff size={34} />
+
+                                <h2>
+                                    {cacheLoading
+                                        ? 'Loading saved scorecard'
+                                        : 'No offline scorecard available'}
+                                </h2>
+
+                                <p>
+                                    Connect to the internet to load
+                                    and save the latest match score.
+                                </p>
+                            </section>
+                        )}
+
+                        <section className="content-card offline-feature-notice">
+                            <h2>Live features paused</h2>
+
+                            <p>
+                                Predictions, chat, AI insights and
+                                live commentary will become available
+                                when the live connection returns.
+                            </p>
+                        </section>
+                    </>
+                )}
+
+                {!offlineMode && error && (
                     <div className="error-banner" role="alert">
                         <CircleAlert size={20} />
 
@@ -154,7 +227,7 @@ function App() {
                     </div>
                 )}
 
-                {loading && !match && (
+                {!offlineMode && loading && !match && (
                     <section
                         className="state-panel"
                         aria-label="Loading match"
@@ -170,7 +243,7 @@ function App() {
                     </section>
                 )}
 
-                {!loading && !match && (
+                {!offlineMode && !loading && !match && (
                     <section className="state-panel">
                         <WifiOff size={34} />
 
@@ -183,7 +256,7 @@ function App() {
                     </section>
                 )}
 
-                {match && (
+                {!offlineMode && match && (
                     <>
                         <Scoreboard match={match} balls={balls} />
 
@@ -379,7 +452,7 @@ function App() {
                                         <span>Connection</span>
 
                                         <strong>
-                                            {CONNECTION_LABELS[connectionStatus]}
+                                            {!online ? 'Offline' : CONNECTION_LABELS[connectionStatus]}
                                         </strong>
                                     </div>
 
