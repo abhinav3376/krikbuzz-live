@@ -18,6 +18,7 @@ import { useOfflineScorecard } from './hooks/useOfflineScorecard'
 import OfflineBanner from './features/offline/OfflineBanner'
 import Scoreboard from './features/match/Scoreboard'
 import HeaderAuth from './features/auth/HeaderAuth'
+import NotificationBell from './features/notifications/NotificationBell'
 import PredictionPanel from './features/predictions/PredictionPanel'
 import LeaderboardPanel from './features/leaderboard/LeaderboardPanel'
 import ChatPanel from './features/chat/ChatPanel'
@@ -144,6 +145,10 @@ function App() {
                                 {!online ? 'Offline' : CONNECTION_LABELS[connectionStatus]}
                             </span>
                         </div>
+
+                        {!offlineMode && (
+                            <NotificationBell matchId="demo" />
+                        )}
 
                         {!offlineMode && <HeaderAuth />}
                     </div>

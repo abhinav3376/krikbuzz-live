@@ -171,3 +171,39 @@ Every ball event will have a unique sequence number within its match.
 **Project:** Krikbuzz Live  
 **Architecture:** React + Spring Boot + PostgreSQL + WebSocket + AI  
 **Status:** Initial architecture and development planning
+
+## Background Wicket Notifications
+
+Optional background alerts use Web Push, VAPID authentication and AES128GCM encryption.
+
+### Delivery flow
+
+Ball processing -> PostgreSQL commit -> BallCommittedEvent -> Async executor -> Wicket detection -> Subscription lookup -> Encrypted Web Push -> Service worker -> Native notification.
+
+### Security and reliability
+
+- Authenticated subscription and unsubscribe endpoints.
+- Explicit browser notification permission.
+- HTTPS enforcement and trusted provider allowlist.
+- Restricted FCM endpoint transformation.
+- Redirect protection.
+- Private keys excluded from version control.
+- Bounded asynchronous notification processing.
+- Expired subscription removal.
+- Manual unsubscribe and explicit logout cleanup.
+
+### Verification
+
+- Background Windows notifications verified.
+- Notification click navigation verified.
+- Manual unsubscribe verified.
+- Logout final state contained zero subscriptions.
+- All 12 endpoint transformation tests passed.
+- Full backend regression: 551 tests passed.
+
+### Limitations
+
+- Production push delivery remains unverified.
+- Browser compatibility varies.
+- Automatic session expiry does not guarantee cleanup.
+- Push delivery is best effort.

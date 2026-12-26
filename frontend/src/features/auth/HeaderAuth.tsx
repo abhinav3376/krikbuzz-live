@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 
 import { useAuth } from '../../hooks/useAuth'
+import { cleanupPushOnLogout } from '../../utils/pushLifecycle'
 import AuthModal from './AuthModal'
 
 import './HeaderAuth.css'
@@ -18,10 +19,40 @@ export default function HeaderAuth() {
         user,
         isAuthenticated,
         isAdmin,
+        token,
         logout,
     } = useAuth()
 
     const [modalOpen, setModalOpen] = useState(false)
+
+    const [signingOut, setSigningOut] = useState(false)
+
+    async function handleLogout() {
+
+        if (signingOut) {
+            return
+        }
+
+        setSigningOut(true)
+
+        try {
+
+            if (user && token) {
+                await cleanupPushOnLogout(user.id, token)
+            }
+
+        } catch {
+
+            console.warn(
+                'Wicket notification cleanup could not be confirmed.',
+            )
+
+        } finally {
+
+            logout()
+            setSigningOut(false)
+        }
+    }
 
     const initials = user?.name
         .trim()
@@ -67,7 +98,9 @@ export default function HeaderAuth() {
                         className="header-logout"
                         aria-label="Sign out"
                         title="Sign out"
-                        onClick={logout}
+                        disabled={signingOut}
+                        aria-busy={signingOut}
+                        onClick={() => void handleLogout()}
                     >
                         <LogOut size={18} />
                     </button>

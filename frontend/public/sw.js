@@ -75,3 +75,71 @@ self.addEventListener('fetch', event => {
         )
     }
 })
+
+
+self.addEventListener('push', (event) => {
+    if (!event.data) {
+        return;
+    }
+
+    let payload;
+
+    try {
+        payload = event.data.json();
+    } catch {
+        return;
+    }
+
+    if (
+        !payload ||
+        payload.type !== 'wicket' ||
+        typeof payload.body !== 'string' ||
+        typeof payload.matchId !== 'string' ||
+        !Number.isSafeInteger(payload.seq) ||
+        payload.seq <= 0
+    ) {
+        return;
+    }
+
+    event.waitUntil(
+        self.registration.showNotification(
+            'WICKET! - Krikbuzz Live',
+            {
+                body: payload.body.slice(0, 240),
+                icon: '/icons/icon-192.png',
+                tag: `wicket-${payload.matchId}-${payload.seq}`,
+                renotify: false,
+                data: {
+                    matchId: payload.matchId,
+                    seq: payload.seq
+                }
+            }
+        )
+    );
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+
+    event.waitUntil(
+        (async () => {
+            const windows = await self.clients.matchAll({
+                type: 'window',
+                includeUncontrolled: true
+            });
+
+            for (const client of windows) {
+                const url = new URL(client.url);
+
+                if (url.origin === self.location.origin) {
+                    await client.focus();
+                    return;
+                }
+            }
+
+            await self.clients.openWindow(
+                new URL('/', self.location.origin).href
+            );
+        })()
+    );
+});

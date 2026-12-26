@@ -146,6 +146,7 @@ public class SecurityConfig {
                                 "/api/matches/*/chat",
                                 "/api/matches/*/commentary",
                                 "/api/matches/*/innings-summaries",
+                                "/api/push/config",
                                 "/ws"
                         ).permitAll()
 
@@ -163,7 +164,9 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/matches/*/predictions",
                                 "/api/matches/*/chat",
-                                "/api/matches/*/ask"
+                                "/api/matches/*/ask",
+                                "/api/matches/*/push/subscribe",
+                                "/api/matches/*/push/unsubscribe"
                         ).hasAnyRole("FAN", "ADMIN")
 
                         .anyRequest().denyAll()
