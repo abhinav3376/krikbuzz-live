@@ -207,3 +207,64 @@ Ball processing -> PostgreSQL commit -> BallCommittedEvent -> Async executor -> 
 - Browser compatibility varies.
 - Automatic session expiry does not guarantee cleanup.
 - Push delivery is best effort.
+
+
+## Distributed WebSocket Delivery with Redis
+
+Redis Pub/Sub enables optional event distribution across multiple
+Spring Boot instances sharing a PostgreSQL database.
+
+### Architecture
+
+    Single active simulator
+              |
+        Instance A ---- Redis Pub/Sub ---- Instance B
+              |                                |
+              +------ Shared PostgreSQL -------+
+              |                                |
+        WebSocket clients A             WebSocket clients B
+
+### Design Decisions
+
+- PostgreSQL remains the authoritative source of match data.
+- Redis distributes ball signals, chat, commentary and innings summaries.
+- Events are published after successful database transactions.
+- Unique instance identifiers prevent self-echo.
+- Database-backed sequence delivery preserves ball ordering.
+- Periodic polling preserves ball delivery during Redis outages.
+- Redis publishing uses a bounded asynchronous queue.
+- Redis subscriptions recover automatically.
+- Only one simulator is enabled in the tested deployment.
+- Redis is optional and disabled by default.
+
+### Local Distributed Deployment Verification
+
+| Metric | Normal | Redis outage | Recovery |
+|---|---:|---:|---:|
+| Ball deliveries across both instances | 24 | 24 | 24 |
+| Commentary deliveries across both instances | 24 | 12 | 24 |
+| Duplicate balls | 0 | 0 | 0 |
+| Sequence gaps | 0 | 0 | 0 |
+| WebSocket errors | 0 | 0 | 0 |
+
+Both Redis subscribers recovered automatically without restarting
+either backend instance.
+
+### Trade-offs and Limitations
+
+Redis Pub/Sub is not durable. Remote commentary, chat and summary
+notifications may be missed during outages. Persisted data remains
+available through REST endpoints.
+
+Ball delivery and reconnect replay remain database-backed.
+Database polling adds load as the number of instances increases.
+Rate limits and some worker coordination remain instance-local.
+
+Production scaling requires distributed rate limiting, worker
+coordination, authenticated Redis with TLS and further load testing.
+
+Cross-instance ball and commentary delivery were verified locally.
+Cross-instance chat and summary delivery were not independently tested.
+
+The free public deployment uses a single backend instance.
+Multi-instance public hosting has not been verified.

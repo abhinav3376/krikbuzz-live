@@ -1,5 +1,6 @@
 package com.krikbuzz.live.match.event;
 
+import com.krikbuzz.live.redis.service.RedisMatchEventPublisher;
 import com.krikbuzz.live.websocket.BallDeliveryDispatcher;
 
 import lombok.RequiredArgsConstructor;
@@ -15,6 +16,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class BallCommittedEventListener {
 
     private final BallDeliveryDispatcher deliveryDispatcher;
+    private final RedisMatchEventPublisher redisPublisher;
 
     @TransactionalEventListener(
             phase = TransactionPhase.AFTER_COMMIT
@@ -28,5 +30,10 @@ public class BallCommittedEventListener {
         );
 
         deliveryDispatcher.requestDispatch();
+
+        redisPublisher.publishBall(
+                event.matchId(),
+                event.seq()
+        );
     }
 }

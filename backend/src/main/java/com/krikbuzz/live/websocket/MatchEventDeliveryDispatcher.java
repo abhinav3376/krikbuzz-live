@@ -1,8 +1,10 @@
-
 package com.krikbuzz.live.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.krikbuzz.live.redis.service.RedisMatchEventPublisher;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -18,10 +20,9 @@ public class MatchEventDeliveryDispatcher {
     private static final int MAX_PENDING_DELIVERIES = 2048;
 
     private final MatchSessionRegistry sessionRegistry;
-
     private final ObjectMapper objectMapper;
-
     private final ExecutorService deliveryExecutor;
+    private final RedisMatchEventPublisher redisPublisher;
 
     private final Semaphore deliveryPermits =
             new Semaphore(MAX_PENDING_DELIVERIES);
@@ -30,12 +31,14 @@ public class MatchEventDeliveryDispatcher {
             MatchSessionRegistry sessionRegistry,
             ObjectMapper objectMapper,
             @Qualifier("webSocketDeliveryExecutor")
-            ExecutorService deliveryExecutor
+            ExecutorService deliveryExecutor,
+            RedisMatchEventPublisher redisPublisher
     ) {
 
         this.sessionRegistry = sessionRegistry;
         this.objectMapper = objectMapper;
         this.deliveryExecutor = deliveryExecutor;
+        this.redisPublisher = redisPublisher;
     }
 
     public void broadcast(
@@ -61,6 +64,21 @@ public class MatchEventDeliveryDispatcher {
 
             return;
         }
+
+        broadcastLocal(matchId, eventType, json);
+
+        redisPublisher.publishEvent(
+                matchId,
+                eventType,
+                json
+        );
+    }
+
+    public void broadcastLocal(
+            String matchId,
+            String eventType,
+            String json
+    ) {
 
         for (MatchClientSession client :
                 sessionRegistry.getSessions(matchId)) {
@@ -143,7 +161,6 @@ public class MatchEventDeliveryDispatcher {
         try {
 
             if (!client.isOpen()) {
-
                 return;
             }
 
