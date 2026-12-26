@@ -9,9 +9,12 @@ import {
     ShieldCheck,
     MessageCircle,
     Trash2,
+    Mic,
+    Square,
 } from 'lucide-react'
 
 import { useAuth } from '../../hooks/useAuth'
+import { useSpeechRecognition } from '../../hooks/useSpeechRecognition'
 import { askMatch } from '../../api/askApi'
 import { ApiError } from '../../api/client'
 
@@ -114,8 +117,14 @@ function AskPanelContent({
     const historyRef = useRef<HTMLDivElement>(null)
     const nextIdRef = useRef(1)
 
+    const speech = useSpeechRecognition(text => {
+        setQuestion(text.slice(0, MAX_QUESTION_LENGTH))
+        setError(null)
+    })
+
     const canSubmit =
         Boolean(token) &&
+        !speech.listening &&
         !loading &&
         question.trim().length > 0 &&
         question.length <= MAX_QUESTION_LENGTH
@@ -231,7 +240,7 @@ function AskPanelContent({
     }
 
     function handleSuggestion(value: string) {
-        if (!token || loading || requestRef.current) {
+        if (!token || loading || speech.listening || requestRef.current) {
             return
         }
 
@@ -260,7 +269,7 @@ function AskPanelContent({
                     <button
                         type="button"
                         className="ask-clear-button"
-                        disabled={loading}
+                        disabled={loading || speech.listening}
                         aria-label="Clear question history"
                         title="Clear question history"
                         onClick={() => {
@@ -290,7 +299,7 @@ function AskPanelContent({
                     <button
                         key={suggestion}
                         type="button"
-                        disabled={!token || loading}
+                        disabled={!token || loading || speech.listening}
                         onClick={() =>
                             handleSuggestion(suggestion)
                         }
@@ -392,6 +401,29 @@ function AskPanelContent({
                         </div>
                     )}
 
+
+
+                    {speech.listening && (
+                        <div
+                            className="ask-voice-preview"
+                            role="status"
+                        >
+                            {speech.interimTranscript ||
+                                (speech.status === 'starting'
+                                    ? 'Starting microphone...'
+                                    : speech.status === 'stopping'
+                                        ? 'Finishing transcription...'
+                                        : 'Listening... Speak your question.')}
+                        </div>
+                    )}
+
+                    {speech.error && (
+                        <div className="ask-error" role="alert">
+                            <CircleAlert size={17} />
+                            <span>{speech.error}</span>
+                        </div>
+                    )}
+
                     <div className="ask-input-row">
                         <textarea
                             aria-label="Ask a match question"
@@ -399,7 +431,7 @@ function AskPanelContent({
                             value={question}
                             maxLength={MAX_QUESTION_LENGTH}
                             rows={2}
-                            disabled={loading}
+                            disabled={loading || speech.listening}
                             onChange={event => {
                                 setQuestion(event.target.value)
                                 setError(null)
@@ -416,6 +448,32 @@ function AskPanelContent({
                                 }
                             }}
                         />
+
+                        {speech.supported && (
+                            <button
+                                type="button"
+                                className={`ask-mic-button ${speech.listening ? 'is-listening' : ''}`}
+                                disabled={loading || speech.status === 'stopping'}
+                                aria-label={speech.listening
+                                    ? 'Stop voice recognition'
+                                    : 'Ask using microphone'}
+                                title={speech.listening
+                                    ? 'Stop listening'
+                                    : 'Ask with voice'}
+                                aria-pressed={speech.listening}
+                                onClick={() => {
+                                    if (speech.listening) {
+                                        speech.stopListening()
+                                    } else {
+                                        speech.startListening()
+                                    }
+                                }}
+                            >
+                                {speech.listening
+                                    ? <Square size={19} />
+                                    : <Mic size={19} />}
+                            </button>
+                        )}
 
                         <button
                             type="submit"
