@@ -19,6 +19,7 @@ import PredictionPanel from './features/predictions/PredictionPanel'
 import LeaderboardPanel from './features/leaderboard/LeaderboardPanel'
 import ChatPanel from './features/chat/ChatPanel'
 import AskPanel from './features/ask/AskPanel'
+import InningsSummaryPanel from './features/summary/InningsSummaryPanel'
 
 import {
     getBallCategory,
@@ -52,6 +53,9 @@ function App() {
         commentaryMessages,
         commentaryLoading,
         commentaryError,
+        inningsSummaries,
+        summaryLoading,
+        summaryError,
     } = useLiveMatch('demo')
 
     const connected = connectionStatus === 'connected'
@@ -315,8 +319,15 @@ function App() {
 
                             <aside
                                 className="match-sidebar"
-                                aria-label="Match predictions, leaderboard, Ask Match, fan chat and stream information"
+                                aria-label="Innings highlights, match predictions, leaderboard, Ask Match, fan chat and stream information"
                             >
+                                <InningsSummaryPanel
+                                    key={`summary-${match.id}`}
+                                    summaries={inningsSummaries}
+                                    loading={summaryLoading}
+                                    error={summaryError}
+                                />
+
                                 <PredictionPanel matchId={match.id} />
 
                                 <LeaderboardPanel

@@ -142,6 +142,7 @@ public class SecurityConfig {
                                 "/api/matches/*/prediction-window",
                                 "/api/matches/*/chat",
                                 "/api/matches/*/commentary",
+                                "/api/matches/*/innings-summaries",
                                 "/ws"
                         ).permitAll()
 

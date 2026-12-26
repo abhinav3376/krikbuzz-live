@@ -3,6 +3,14 @@ import { useEffect, useState } from 'react'
 import { matchApi } from '../api/matchApi'
 import { chatApi } from '../api/chatApi'
 import { commentaryApi } from '../api/commentaryApi'
+import { summaryApi } from '../api/summaryApi'
+
+import {
+    isInningsSummary,
+    mergeInningsSummaries,
+} from '../utils/summary'
+
+import type { InningsSummary } from '../types/summary'
 import { isBall } from '../utils/ball'
 
 import {
@@ -33,6 +41,8 @@ const CONNECTION_TIMEOUT_MS = 10000
 const SNAPSHOT_REFRESH_MS = 5000
 const CHAT_REFRESH_MS = 15000
 const COMMENTARY_REFRESH_MS = 15000
+const SUMMARY_HISTORY_LIMIT = 10
+const SUMMARY_REFRESH_MS = 30000
 
 interface LiveMatchState {
     match: Match | null
@@ -43,6 +53,9 @@ interface LiveMatchState {
     commentaryMessages: CommentaryMessage[]
     commentaryLoading: boolean
     commentaryError: string | null
+    inningsSummaries: InningsSummary[]
+    summaryLoading: boolean
+    summaryError: string | null
     lastSeq: number
     connectionStatus: ConnectionStatus
     loading: boolean
@@ -58,6 +71,9 @@ const initialState: LiveMatchState = {
     commentaryMessages: [],
     commentaryLoading: true,
     commentaryError: null,
+    inningsSummaries: [],
+    summaryLoading: true,
+    summaryError: null,
     lastSeq: 0,
     connectionStatus: 'connecting',
     loading: true,
@@ -136,6 +152,8 @@ export function useLiveMatch(
         let chatRefreshPending = false
         let refreshingCommentary = false
         let commentaryRefreshPending = false
+        let refreshingSummary = false
+        let summaryRefreshPending = false
 
         const controller = new AbortController()
 
@@ -285,6 +303,70 @@ export function useLiveMatch(
             }
         }
 
+        async function refreshSummaryHistory() {
+            if (disposed) {
+                return
+            }
+
+            if (refreshingSummary) {
+                summaryRefreshPending = true
+                return
+            }
+
+            refreshingSummary = true
+
+            try {
+                const history = await summaryApi.getHistory(
+                    matchId,
+                    controller.signal,
+                    SUMMARY_HISTORY_LIMIT,
+                )
+
+                if (disposed) {
+                    return
+                }
+
+                if (
+                    history.matchId !== matchId ||
+                    !Array.isArray(history.summaries) ||
+                    !history.summaries.every(
+                        summary =>
+                            isInningsSummary(summary) &&
+                            summary.matchId === matchId,
+                    )
+                ) {
+                    throw new Error('Invalid innings summary history.')
+                }
+
+                updateState(previous => ({
+                    ...previous,
+                    inningsSummaries: mergeInningsSummaries(
+                        previous.inningsSummaries,
+                        history.summaries,
+                        SUMMARY_HISTORY_LIMIT,
+                    ),
+                    summaryLoading: false,
+                    summaryError: null,
+                }))
+            } catch {
+                if (!disposed) {
+                    updateState(previous => ({
+                        ...previous,
+                        summaryLoading: false,
+                        summaryError:
+                            'Unable to refresh innings summaries.',
+                    }))
+                }
+            } finally {
+                refreshingSummary = false
+
+                if (summaryRefreshPending && !disposed) {
+                    summaryRefreshPending = false
+                    void refreshSummaryHistory()
+                }
+            }
+        }
+
         function scheduleReconnect() {
             if (disposed || reconnectTimer !== undefined) {
                 return
@@ -417,6 +499,7 @@ export function useLiveMatch(
 
                 void refreshChatHistory()
                 void refreshCommentaryHistory()
+                void refreshSummaryHistory()
             }
 
             currentSocket.onmessage = event => {
@@ -476,6 +559,34 @@ export function useLiveMatch(
                     message.type === 'commentary'
                 ) {
                     void refreshCommentaryHistory()
+                    return
+                }
+
+                if (isInningsSummary(message)) {
+                    if (message.matchId !== matchId) {
+                        return
+                    }
+
+                    updateState(previous => ({
+                        ...previous,
+                        inningsSummaries: mergeInningsSummaries(
+                            previous.inningsSummaries,
+                            [message],
+                            SUMMARY_HISTORY_LIMIT,
+                        ),
+                        summaryLoading: false,
+                    }))
+
+                    return
+                }
+
+                if (
+                    message !== null &&
+                    typeof message === 'object' &&
+                    'type' in message &&
+                    message.type === 'innings_summary'
+                ) {
+                    void refreshSummaryHistory()
                     return
                 }
 
@@ -565,6 +676,7 @@ export function useLiveMatch(
                     updateState(previous => ({
                         ...previous,
                         commentaryMessages: [],
+                        inningsSummaries: [],
                     }))
 
                     await initialize()
@@ -673,6 +785,7 @@ export function useLiveMatch(
 
         void refreshChatHistory()
         void refreshCommentaryHistory()
+        void refreshSummaryHistory()
 
         const chatRefreshTimer = window.setInterval(
             () => void refreshChatHistory(),
@@ -682,6 +795,11 @@ export function useLiveMatch(
         const commentaryRefreshTimer = window.setInterval(
             () => void refreshCommentaryHistory(),
             COMMENTARY_REFRESH_MS,
+        )
+
+        const summaryRefreshTimer = window.setInterval(
+            () => void refreshSummaryHistory(),
+            SUMMARY_REFRESH_MS,
         )
 
         void initialize()
@@ -702,6 +820,7 @@ export function useLiveMatch(
 
             window.clearInterval(chatRefreshTimer)
             window.clearInterval(commentaryRefreshTimer)
+            window.clearInterval(summaryRefreshTimer)
 
             if (socket) {
                 socket.onopen = null

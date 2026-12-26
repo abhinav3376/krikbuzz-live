@@ -2,6 +2,7 @@ package com.krikbuzz.live.match.service;
 
 import com.krikbuzz.live.match.entity.*;
 import com.krikbuzz.live.match.event.BallCommittedEvent;
+import com.krikbuzz.live.match.event.InningsCompletedEvent;
 import com.krikbuzz.live.match.exception.MatchNotFoundException;
 import com.krikbuzz.live.match.repository.*;
 import com.krikbuzz.live.match.scoring.DeliveryOutcome;
@@ -177,6 +178,14 @@ public class BallProcessingService {
             );
 
             completeInnings(match, cycle, innings);
+
+            eventPublisher.publishEvent(
+                    new InningsCompletedEvent(
+                            matchId,
+                            cycle.getId(),
+                            innings.getId()
+                    )
+            );
 
         } else {
 
